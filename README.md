@@ -142,7 +142,7 @@ https://nvda.serrebiradio.com
 Three ways to do this:
 
 1. **Install the helper add-on** — latest build:
-   [Download addonStoreMirror 1.8.1](https://git.serrebiradio.com/serrebi/nvda-addon-mirror/releases/download/v1.8.1/addonStoreMirror-1.8.1.nvda-addon).
+   [Download addonStoreMirror 1.14.0](https://git.serrebiradio.com/serrebi/nvda-addon-mirror/releases/download/v1.14.0/addonStoreMirror-1.14.0.nvda-addon).
    It sets `[addonStore] baseServerURL` to the mirror on startup and restores it
    when disabled — the same mechanism
    [nvdacn/NVDAUpdateMirror](https://github.com/nvdacn/NVDAUpdateMirror) uses.
@@ -213,8 +213,8 @@ before installing.
   chose another sort, or set one as the tab's default, the Store keeps it
   while you search and after you clear the search. With NVDA's own Name
   ascending, searching still switches to Relevance.
-- **Remembered searches.** NVDA menu > Preferences > Settings > SerrebiRadio
-  add-on store > "Browsing memory" decides what the Store remembers: "Always
+- **Remembered searches.** NVDA menu > Preferences > Settings > Serrebi
+  Add-on Store > "Browsing memory" decides what the Store remembers: "Always
   use defaults" forgets the search, sort and channel on every tab change;
   "Shared across tabs" keeps one search, sort and channel for every tab;
   "Separate for each tab" keeps them per tab. "Remember browsing across

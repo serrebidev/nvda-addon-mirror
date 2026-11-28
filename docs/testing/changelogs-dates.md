@@ -1,6 +1,6 @@
 # Previous versions and last updated: manual test guide
 
-Install the candidate add-on, restart NVDA, then open the SerrebiRadio Add-on
+Install the candidate add-on, restart NVDA, then open the Serrebi Add-on
 Store. These checks use only the Store's normal loaded catalog and the
 mirror's history files; they must not download any `.nvda-addon` files.
 

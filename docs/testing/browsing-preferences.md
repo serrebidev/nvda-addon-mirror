@@ -2,7 +2,7 @@
 
 Record NVDA version, speech and braille separately. Live observations are Not checked until you perform these steps.
 
-1. Open Preferences > Settings > SerrebiRadio add-on store. Find Browsing memory, Remember browsing across restarts, Remember last tab, Remember selected add-on position, and Columns to show in announcement order. Use only Tab, arrows, Space and buttons; record spoken name/role/value/state.
+1. Open Preferences > Settings > Serrebi Add-on Store. Find Browsing memory, Remember browsing across restarts, Remember last tab, Remember selected add-on position, and Columns to show in announcement order. Use only Tab, arrows, Space and buttons; record spoken name/role/value/state.
 2. Choose Always use defaults, turn the three remember checkboxes off, save and reopen the store. Existing tab/filter defaults should be used; no new stored selection should appear.
 3. Choose Separate for each tab and enable remembered position/tab. In Available choose a channel, search, scope if present, sort/direction and select an item. Switch to Installed, use different filters/order/item, then switch back. Each tab should restore its own choices and stable selected item, without moving keyboard focus into the list while you are using a filter.
 4. Choose Shared across tabs. Repeat with a search/sort that works in both tabs. Common supported choices should carry across; an unavailable channel should use the tab's valid default. Selected positions remain tab-specific.

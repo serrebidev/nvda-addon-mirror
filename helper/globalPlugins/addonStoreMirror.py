@@ -1,5 +1,5 @@
-# SerrebiRadio NVDA Add-on Store Mirror helper.
-# Points NVDA's built-in Add-on Store at the SerrebiRadio mirror, displays the
+# Serrebi Add-on Store helper.
+# Points NVDA's built-in Add-on Store at the Serrebi mirror, displays the
 # winning upstream source for each catalog entry, adds Tools-menu entries to
 # browse the official store and the mirror side by side, lets the store list
 # filter only on demand instead of every keystroke, and warns instead of
@@ -65,8 +65,8 @@ except ImportError:  # pragma: no cover - only reachable outside NVDA
 
 
 class SerrebiStoreSettingsPanel(_SettingsPanelBase):
-	# Translators: The title of the SerrebiRadio add-on store settings panel.
-	title = _("SerrebiRadio add-on store")
+	# Translators: The title of the Serrebi Add-on Store settings panel.
+	title = _("Serrebi Add-on Store")
 
 	def makeSettings(self, settingsSizer):
 		try:
@@ -1358,13 +1358,6 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			wx.ID_ANY, _("&Official NVDA store..."),
 		)
 		sysTrayIcon.Bind(wx.EVT_MENU, self._onBrowseOfficialStore, officialItem)
-		# Translators: Tools menu item re-fetching the store catalog on demand.
-		# The catalog otherwise refreshes only when NVDA starts; opening the
-		# store reuses what is already loaded.
-		refreshItem = storeMenu.Append(
-			wx.ID_ANY, _("&Refresh add-on catalog"),
-		)
-		sysTrayIcon.Bind(wx.EVT_MENU, self._onRefreshStore, refreshItem)
 		# Translators: Tools submenu containing the mirror and official stores.
 		self._toolsMenuItems = [toolsMenu.AppendSubMenu(storeMenu, _("&Add-on Store"))]
 		self._addBundleMenuItems(toolsMenu, sysTrayIcon)
@@ -1492,12 +1485,6 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		except (ImportError, ValueError):
 			pass
 		self._settingsPanelRegistered = False
-
-	def _onRefreshStore(self, evt):
-		import ui
-		# Translators: Spoken once when a manual catalog refresh starts.
-		ui.message(_("Refreshing add-on catalog..."))
-		self._refreshStore()
 
 	def _onBrowseOfficialStore(self, evt):
 		# An empty baseServerURL is NVDA's official store. Restore the selected

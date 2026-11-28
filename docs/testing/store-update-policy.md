@@ -1,6 +1,6 @@
 # Store and update policy test guide
 
-1. Open NVDA Settings, SerrebiRadio add-on store. Choose Mirror, Official,
+1. Open NVDA Settings, Serrebi Add-on Store. Choose Mirror, Official,
    Original store, then a valid Custom HTTPS URL. Restart NVDA after each
    choice and confirm the regular Add-on Store and future update checks use the
    selected source. Check that HTTP, credentials, and malformed custom URLs are

@@ -45,7 +45,7 @@ Choose real terms you can verify in the displayed details. Test exact substrings
 9. Change sort, channel and compatibility controls. Expected: scope does not bring back entries excluded by those controls. On current NVDA, relevance order remains core's order among the scoped matches.
 
 ## 5. Deferred search
-1. In Preferences > Settings > SerrebiRadio add-on store, uncheck Search while typing, save, then reopen the store.
+1. In Preferences > Settings > Serrebi Add-on Store, uncheck Search while typing, save, then reopen the store.
 2. Set Title, type a known title term. Expected: typing alone does not change the list.
 3. Press Enter while Search has focus. Expected: the search is applied without activating the default button.
 4. Clear it and press numpad Enter. Expected: the list returns to unfiltered contents.
