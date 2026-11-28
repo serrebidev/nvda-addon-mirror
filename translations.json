@@ -5535,6 +5535,9 @@
     },
     "zakupocholik": {
       "description": "Reads OLX and Vinted headings and listing descriptions, with filters, search and favourite lists, on OLX, Vinted and Allegro Lokalnie in Chrome and Firefox."
+    },
+    "rapidOcr": {
+      "description": "This add-on runs RapidOCR (an ONNX implementation of the PaddleOCR model) in NVDA's built-in Python,"
     }
   }
 }
