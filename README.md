@@ -233,6 +233,11 @@ before installing.
   you select. The installed version and the one the Store offers are marked.
   The list comes from the mirror's `history/{addonid}.json` (see "Version
   history" below), so it needs no GitHub access and works for every source.
+- **Documentation before installing.** "Documentation" in the actions menu
+  shows the README of the add-on's source repository (GitHub, Codeberg or
+  git.serrebiradio.com) in a browseable window. It reads the raw file, so it
+  needs no GitHub API quota. NVDA's own "Help" still opens the installed
+  copy's bundled documentation.
 - **Optional keys in the add-on list.** All off until you check them in the
   settings group "Add-on list keys":
   - The number keys 1 to 0 read one detail of the selected add-on: name,

@@ -11,7 +11,7 @@ import math
 import threading
 import weakref
 from urllib.error import HTTPError
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 from urllib.request import Request, urlopen
 
 _ = getattr(builtins, "_", lambda text: text)
@@ -52,6 +52,55 @@ def fetchHistory(addonId):
 	return [record for record in data if isinstance(record, dict)
 		and isinstance(record.get("version"), str) and record["version"].strip()] \
 		if isinstance(data, list) else []
+
+
+#: NVDA's addonTemplate puts readme.md at the repository root; most authors
+#: write README.md. Raw file hosts are case sensitive, so try both spellings.
+README_NAMES = ("README.md", "readme.md", "Readme.md", "README.MD", "README.txt", "README")
+#: Gitea-style hosts, whose API serves a file from the default branch.
+GITEA_HOSTS = ("git.serrebiradio.com", "codeberg.org")
+MAX_README_BYTES = 1024 * 1024
+
+
+def readmeURLs(model):
+	"""Raw README addresses for the add-on's source repository, best guess first.
+
+	Raw hosts need no API quota. Only GitHub and Gitea-style repositories are
+	known; other sources have Homepage and Source Code instead.
+	"""
+	for value in (getattr(model, "sourceURL", None), getattr(model, "homepage", None)):
+		if not isinstance(value, str):
+			continue
+		parts = urlsplit(value.strip())
+		path = [part for part in parts.path.split("/") if part]
+		if parts.scheme != "https" or len(path) < 2:
+			continue
+		owner, repo = quote(path[0], safe=""), quote(path[1].removesuffix(".git"), safe="")
+		host = parts.netloc.casefold()
+		if host in ("github.com", "www.github.com"):
+			return ["https://raw.githubusercontent.com/%s/%s/HEAD/%s" % (owner, repo, name)
+				for name in README_NAMES]
+		if host in GITEA_HOSTS:
+			return ["https://%s/api/v1/repos/%s/%s/raw/%s" % (host, owner, repo, name)
+				for name in README_NAMES]
+	return []
+
+
+def fetchReadme(urls):
+	"""The first README that exists, as text; None when there is none."""
+	for url in urls:
+		try:
+			with urlopen(Request(url, headers={"User-Agent": "addonStoreMirror"}), timeout=20) as response:
+				body = response.read(MAX_README_BYTES)
+		except HTTPError as error:
+			error.close()
+			if error.code == 404:
+				continue
+			raise
+		text = body.decode("utf-8", errors="replace").strip()
+		if text:
+			return text
+	return None
 
 
 def historyRows(model, records):
@@ -471,8 +520,51 @@ class ChangelogFeature:
 				validCheck=lambda item: item is not None and not isSecureDesktop(),
 				actionTarget=vm.listVM.getSelection(),
 			))
+			result.append(AddonActionVM(
+				# Translators: Add-on Store action reading the README of the selected
+				# add-on's source repository, before installing it.
+				displayName=_("Documen&tation"),
+				actionHandler=lambda item: feature.showReadme(item),
+				validCheck=lambda item: item is not None and not isSecureDesktop()
+					and bool(readmeURLs(item.model)),
+				actionTarget=vm.listVM.getSelection(),
+			))
 			return result
 		self.plugin._rememberPatch(vmClass, "_makeActionsList", actions)
+
+	def showReadme(self, item):
+		import ui
+		# Translators: Spoken while an add-on's README downloads.
+		ui.message(_("Loading documentation."))
+		model = item.model
+		def work():
+			try:
+				text = fetchReadme(readmeURLs(model))
+			except Exception:
+				text = None
+			import wx
+			wx.CallAfter(self._showReadme, model, text)
+		threading.Thread(target=work, name="serrebiReadme", daemon=True).start()
+
+	def _showReadme(self, model, text):
+		import ui
+		if not text:
+			# Translators: The add-on's repository has no README the helper can read.
+			ui.message(_("No documentation found. Try Homepage or Source Code."))
+			return
+		try:
+			from markdown import markdown
+			html = markdown(text)
+		except Exception:
+			import html as escape
+			html = "<pre>%s</pre>" % escape.escape(text)
+		# Translators: Title of the window showing an add-on's README.
+		title = _("Documentation: {name}").format(name=model.displayName)
+		try:
+			ui.browseableMessage(html, title, isHtml=True, copyButton=True, closeButton=True)
+		except TypeError:
+			# NVDA before 2025.1 has no copy or close buttons.
+			ui.browseableMessage(html, title, isHtml=True)
 
 	def show(self, item, storeVM):
 		if item is None or isSecureDesktop():

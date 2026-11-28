@@ -43,6 +43,30 @@ class ChangelogTests(unittest.TestCase):
         self.assertEqual(changelogs.historyRows(model, []),
                          [("3.0, this version", "No release notes were published for this version.")])
 
+    def test_readme_addresses_come_from_the_source_repository(self):
+        urls = changelogs.readmeURLs(Model(sourceURL="https://github.com/ragb/virtualReview.git",
+                                           homepage=None))
+        self.assertEqual(urls[0], "https://raw.githubusercontent.com/ragb/virtualReview/HEAD/README.md")
+        self.assertIn("https://raw.githubusercontent.com/ragb/virtualReview/HEAD/readme.md", urls)
+        forgejo = changelogs.readmeURLs(Model(sourceURL="https://t.me/x",
+                                              homepage="https://git.serrebiradio.com/serrebi/logCollector/"))
+        self.assertEqual(forgejo[0], "https://git.serrebiradio.com/api/v1/repos/serrebi/logCollector/raw/README.md")
+        for source in ("https://nvda-addons.ru/x", "http://github.com/a/b", "https://github.com/a", None):
+            self.assertEqual(changelogs.readmeURLs(Model(sourceURL=source, homepage=None)), [])
+
+    def test_the_first_readme_that_exists_is_read(self):
+        asked = []
+        def fake(request, timeout=None):
+            asked.append(request.full_url)
+            if not request.full_url.endswith("/readme.md"):
+                raise HTTPError(request.full_url, 404, "Not Found", None, io.BytesIO())
+            return io.BytesIO("# Virtual Review\n".encode())
+        with mock.patch.object(changelogs, "urlopen", fake):
+            self.assertEqual(changelogs.fetchReadme(["https://h/README.md", "https://h/readme.md",
+                                                     "https://h/Readme.md"]), "# Virtual Review")
+            self.assertEqual(len(asked), 2)
+            self.assertIsNone(changelogs.fetchReadme(["https://h/README.md"]))
+
     def test_a_missing_history_file_is_no_history(self):
         def missing(*_args, **_kwargs):
             raise HTTPError("url", 404, "Not Found", None, io.BytesIO())
