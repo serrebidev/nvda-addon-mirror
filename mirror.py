@@ -321,7 +321,7 @@ DEFAULT_SITE_BASE_URL = "https://nvda.serrebiradio.com"
 #: Fallback helper add-on version for the site's home page, used only when
 #: the latest Forgejo release cannot be looked up at build time (see
 #: latest_helper_version). The tagged Forgejo release carries the asset.
-HELPER_VERSION = "1.9.3"
+HELPER_VERSION = "1.10.0"
 HELPER_RELEASES_URL = (
     "https://git.serrebiradio.com/serrebi/nvda-addon-mirror/releases"
 )
@@ -2581,6 +2581,244 @@ def carry_first_publication(before, after):
             entry["first_published_ms"], entry["first_published_url"] = found
 
 
+# ---- Version history ------------------------------------------------------
+# history/{addonid}.json lists an add-on's earlier versions and their notes,
+# for the helper's "Previous versions" dialog. One file per add-on, not part
+# of any catalog copy, so it costs the site once rather than per locale and
+# API version. The published files are their own accumulator: each build
+# merges the previous file with what it saw, so catalogs that only ever state
+# their current version still build a history over time.
+
+HISTORY_DIR = "history"
+#: Beside the directory, so no add-on ID can collide with it.
+HISTORY_STATE_FILE = "historyState.json"
+#: Versions kept per add-on file, newest first.
+HISTORY_LIMIT = 100
+#: Releases per asset family kept in the owner cache, which also rides along
+#: with the site. Older ones already live in the published history file.
+HISTORY_RELEASES_CACHED = 30
+#: Release notes longer than this are cut; a few authors paste whole manuals.
+HISTORY_NOTE_LIMIT = 8000
+#: Every version NV Access ever accepted, with its notes: addons/{id}/{ver}.json.
+#: One archive from GitHub's code host, no API quota, rechecked daily with
+#: its ETag. Only older versions come from it; the current one is in the
+#: catalog already.
+OFFICIAL_HISTORY_URL = (
+    "https://codeload.github.com/nvaccess/addon-datastore/tar.gz/refs/heads/master"
+)
+OFFICIAL_HISTORY_MAX_BYTES = 64 * 1024 * 1024
+
+
+def history_record(version, channel, date_ms, changelog):
+    return {
+        "version": str(version or "").strip(),
+        "channel": channel or "stable",
+        "date": int(date_ms or 0),
+        "changelog": clean_text(changelog or "")[:HISTORY_NOTE_LIMIT],
+    }
+
+
+def _history_key(record):
+    """One record per release: "v1.2", "1.2" and "1.2.0" are one version."""
+    version = record.get("version") or ""
+    return (sanitize_version(version) or version.casefold(), record.get("channel") or "stable")
+
+
+def merge_history(*sources):
+    """Merge record lists, earlier sources winning; newest first.
+
+    A later source only fills a field the earlier ones left empty, so a
+    current catalog row's English notes are never replaced by an archive's.
+    """
+    merged = {}
+    for records in sources:
+        for record in records or ():
+            if not isinstance(record, dict) or not record.get("version"):
+                continue
+            key = _history_key(record)
+            kept = merged.get(key)
+            if kept is None:
+                merged[key] = history_record(
+                    record["version"], record.get("channel"),
+                    record.get("date"), record.get("changelog"),
+                )
+                continue
+            if not kept["changelog"] and record.get("changelog"):
+                kept["changelog"] = clean_text(record["changelog"])[:HISTORY_NOTE_LIMIT]
+            if not kept["date"] and record.get("date"):
+                kept["date"] = int(record["date"])
+    # Version first: some catalogs date a row by repository activity, so a
+    # date alone can put an old release on top.
+    ordered = sorted(
+        merged.values(),
+        key=lambda record: (sanitize_version(record["version"]) or (0, 0, 0), record["date"]),
+        reverse=True,
+    )
+    return ordered[:HISTORY_LIMIT]
+
+
+def _release_histories(releases):
+    """Every release of each asset family, as history records."""
+    histories = {}
+    for release in releases:
+        if release.get("draft", release.get("isDraft", False)):
+            continue
+        channel = "beta" if release.get("prerelease", release.get("isPrerelease", False)) else "stable"
+        tag = release.get("tag_name") or release.get("tagName") or ""
+        raw_assets = release.get("assets", release.get("releaseAssets", []))
+        if isinstance(raw_assets, dict):
+            raw_assets = raw_assets.get("nodes", [])
+        for asset in raw_assets:
+            asset_name = asset.get("name") or ""
+            if not asset_name.casefold().endswith(".nvda-addon"):
+                continue
+            version = _version_from_filename(asset_name) or re.sub(r"^[vV]", "", tag)
+            if not version:
+                continue
+            histories.setdefault(_asset_family(_windows_asset_name(asset_name)), []).append(
+                history_record(
+                    version, channel,
+                    parse_iso8601_to_ms(release.get("published_at") or release.get("publishedAt")),
+                    release.get("body") or release.get("description"),
+                )
+            )
+    return {family: merge_history(records)[:HISTORY_RELEASES_CACHED]
+            for family, records in histories.items()}
+
+
+def official_history(state, now=None):
+    """{addonid: [records]} from NV Access's datastore, or {} when not due.
+
+    ``state`` holds the archive's ETag and last check and is updated in
+    place. A 304 or a failure yields nothing: the published history files
+    already hold what an earlier archive gave.
+    """
+    now = time.time() if now is None else now
+    if state.get("official_checked", 0) + DOWNLOAD_RECHECK_SECONDS > now:
+        return {}
+    etag = state.get("official_etag")
+    try:
+        body, etag, _ = http_get_conditional(
+            OFFICIAL_HISTORY_URL, {"etag": etag} if etag else None, timeout=120,
+        )
+    except HTTPError as exc:
+        if exc.code == 304:
+            state["official_checked"] = now
+        else:
+            log(f"official version history: HTTP {exc.code}; retrying later")
+            state["official_checked"] = now - DOWNLOAD_RECHECK_SECONDS + DOWNLOAD_RETRY_SECONDS
+        return {}
+    except Exception as exc:  # noqa: BLE001 - history is optional
+        log(f"official version history unavailable: {exc}")
+        state["official_checked"] = now - DOWNLOAD_RECHECK_SECONDS + DOWNLOAD_RETRY_SECONDS
+        return {}
+    if len(body) > OFFICIAL_HISTORY_MAX_BYTES:
+        log("official version history archive is too large; skipped")
+        return {}
+    import tarfile
+    histories = {}
+    try:
+        with tarfile.open(fileobj=io.BytesIO(body), mode="r:gz") as archive:
+            for member in archive:
+                parts = member.name.split("/")
+                if (not member.isfile() or len(parts) < 3 or parts[-3] != "addons"
+                        or not parts[-1].endswith(".json") or member.size > 1024 * 1024):
+                    continue
+                try:
+                    data = json.loads(archive.extractfile(member).read().decode("utf-8-sig"))
+                    submitted = int(data.get("submissionTime") or 0)
+                except (ValueError, TypeError, AttributeError):
+                    continue
+                addon_id = sanitize_addon_id(data.get("addonId") or parts[-2])
+                if not addon_id:
+                    continue
+                histories.setdefault(addon_id.casefold(), []).append(history_record(
+                    data.get("addonVersionName"), data.get("channel"), submitted,
+                    data.get("changelog"),
+                ))
+    except (tarfile.TarError, OSError, EOFError) as exc:
+        log(f"official version history archive unreadable: {exc}")
+        return {}
+    state["official_etag"] = etag
+    state["official_checked"] = now
+    log(f"official version history: {sum(map(len, histories.values()))} versions "
+        f"of {len(histories)} add-ons")
+    return histories
+
+
+def write_histories(out_dir, published, release_histories, now=None, official=True):
+    """Write history/{addonid}.json for every published add-on.
+
+    ``published`` holds the catalog rows; ``release_histories`` maps a
+    casefolded add-on ID to records from author release listings.
+    """
+    directory = os.path.join(out_dir, HISTORY_DIR)
+    os.makedirs(directory, exist_ok=True)
+    state_path = os.path.join(out_dir, HISTORY_STATE_FILE)
+    state = load_json_cache(state_path)
+    official = official_history(state, now) if official else {}
+    current = {}
+    for obj in published:
+        current.setdefault(obj["addonId"].casefold(), []).append(history_record(
+            obj.get("addonVersionName"), obj.get("channel"),
+            obj.get("submissionTime"), obj.get("changelog"),
+        ))
+    written = set()
+    for addon_id, records in current.items():
+        file_name = addon_id + ".json"
+        path = os.path.join(directory, file_name)
+        previous = load_json_list(path)
+        merged = merge_history(
+            records, release_histories.get(addon_id), official.get(addon_id), previous,
+        )
+        data = json.dumps(merged, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        written.add(file_name)
+        try:
+            with open(path, "rb") as f:
+                if f.read() == data:
+                    continue
+        except OSError:
+            pass
+        with open(path, "wb") as f:
+            f.write(data)
+    for name in os.listdir(directory):
+        if name.endswith(".json") and name not in written:
+            os.remove(os.path.join(directory, name))
+    with open(state_path, "w", encoding="utf-8") as f:
+        json.dump(state, f)
+    return len(written)
+
+
+def load_json_list(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return []
+    return data if isinstance(data, list) else []
+
+
+def collect_release_histories(entries):
+    """Casefolded add-on ID -> release-listing records, across every row."""
+    histories = {}
+    for entry in entries:
+        records = entry.get("release_history")
+        if records:
+            histories.setdefault((entry.get("name") or "").casefold(), []).extend(records)
+    return histories
+
+
+def _attach_release_history(entries, candidates):
+    by_url = {
+        candidate.get("download_url"): candidate["history"]
+        for candidate in candidates if candidate.get("history")
+    }
+    for entry in entries:
+        records = by_url.get(entry.get("download_url"))
+        if records:
+            entry["release_history"] = records
+
+
 def _needs_release_history(state):
     """Cached release candidates from before first-publication tracking.
 
@@ -2594,7 +2832,10 @@ def _needs_release_history(state):
         isinstance(candidate, dict)
         and candidate.get("release_tag")
         and ("first_published_at" not in candidate
-             or "highest_asset" not in candidate)
+             or "highest_asset" not in candidate
+             # Picked before version histories (2026-11-28): one full
+             # listing gives the history file every earlier release.
+             or "history" not in candidate)
         for candidate in (state.get("candidates") or [])
     )
 
@@ -2632,6 +2873,7 @@ def _first_releases(releases, page_size):
 def _release_asset_candidates_from_records(repo, releases, page_size=None):
     """Normalize REST or GraphQL release records into selected asset families."""
     first = _first_releases(releases, page_size)
+    histories = _release_histories(releases)
     selected = {}
     for release in releases:
         if release.get("draft", release.get("isDraft", False)):
@@ -2688,6 +2930,7 @@ def _release_asset_candidates_from_records(repo, releases, page_size=None):
                 "first_release_url": first.get(key[1], (None, None))[1],
                 # Marks picks made highest-build-first (2026-11-27).
                 "highest_asset": True,
+                "history": histories.get(key[1], []),
             }
     # Do not retain an obsolete prerelease when a newer stable asset from the
     # same family already exists. Keep incomparable build-style versions.
@@ -3654,6 +3897,7 @@ def fetch_github_owners(
             if completed % 25 == 0:
                 _write_github_owner_cache(new_cache, cache_path)
     _attach_first_publication(entries, candidates)
+    _attach_release_history(entries, candidates)
     new_cache["__discovery__"] = discovery_snapshot
     _write_github_owner_cache(new_cache, cache_path)
     if failures:
@@ -3991,6 +4235,7 @@ def fetch_forgejo_owners(
         if key != FORGEJO_CACHE_SECTION
     }
     _attach_first_publication(entries, candidates)
+    _attach_release_history(entries, candidates)
     new_cache[FORGEJO_CACHE_SECTION] = {
         "release_state": new_release_state,
         "entries": new_entries,
@@ -6422,6 +6667,8 @@ def main():
     before_dedupe = list(todo)
     todo = dedupe(todo)
     carry_first_publication(before_dedupe, todo)
+    # Release notes belong to the add-on, whichever row won dedupe.
+    release_histories = collect_release_histories(before_dedupe)
     duplicate_rejections = dedupe_rejections(before_dedupe, todo)
     if duplicate_rejections:
         rejected.extend(duplicate_rejections)
@@ -6717,6 +6964,7 @@ def main():
         back_compat_by_ver,
         site_base_url=args.site_base_url,
     )
+    log(f"Version histories: {write_histories(args.out, output, release_histories, official='official' in sources)} add-ons")
 
     # Persist the hash cache so the next run only re-downloads changed add-ons.
     os.makedirs(args.out, exist_ok=True)

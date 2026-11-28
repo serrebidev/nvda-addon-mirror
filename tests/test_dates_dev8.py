@@ -31,25 +31,6 @@ class DateSemanticsTests(unittest.TestCase):
         for addon in ("alpha", "beta", "zoomEnhancements"):
             self.assertEqual((None, None), dates._provenFirstPublication({"addonId": addon}))
 
-    def test_author_identified_initial_release_works_for_unrelated_repositories(self):
-        for repository in ("author-one/alpha", "author-two/beta"):
-            model = Model(sourceURL="https://github.com/" + repository)
-            records = [{"tag_name": "v1.0", "body": "- Initial release.",
-                        "published_at": "2020-01-02T12:00:00Z"}]
-            dates._learnFirstPublication(model, records)
-            self.assertEqual(1577966400000, dates.publicationTime(model))
-            self.assertEqual("https://github.com/" + repository + "/releases/tag/v1.0",
-                             dates.publicationSource(model))
-
-    def test_oldest_retained_release_or_ambiguous_claim_does_not_set_first_date(self):
-        model = Model(sourceURL="https://github.com/owner/project")
-        record = {"tag_name": "1.0", "body": "A normal release", "published_at": "2020-01-02T12:00:00Z"}
-        dates._learnFirstPublication(model, [record])
-        self.assertIsNone(dates.publicationTime(model))
-        record["body"] = "Initial release"
-        dates._learnFirstPublication(model, [record, dict(record, tag_name="2.0")])
-        self.assertIsNone(dates.publicationTime(model))
-
     def test_explicit_first_publication_requires_provenance(self):
         self.assertEqual(
             (123, "https://evidence.example/initial-release"),
@@ -62,34 +43,6 @@ class DateSemanticsTests(unittest.TestCase):
             (None, None),
             dates._provenFirstPublication({"originalPublicationTime": 123}),
         )
-
-    def test_retrieved_history_never_establishes_first_publication(self):
-        record = {"tag_name": "1.0", "body": "Initial release",
-                  "published_at": "2020-01-02T12:00:00Z"}
-        for error, attributes, start_page in (
-            ("rateLimit", {}, 1), ("historyLimit", {}, 1),
-            (None, {"limitReached": True}, 1), (None, {"nextPage": 2}, 1),
-            (None, {"usedCached": True}, 1), (None, {}, 2),
-        ):
-            with self.subTest(error=error, attributes=attributes, start_page=start_page):
-                model = Model(sourceURL="https://github.com/owner/project")
-                records = dates.ReleaseRecords([record])
-                for name, value in attributes.items():
-                    setattr(records, name, value)
-                rows = dates._historyRows(model, records, error, "github", start_page)
-                self.assertIsNone(dates.publicationTime(model))
-                self.assertIsNone(dates.publicationSource(model))
-                self.assertIn("Initial release", rows[0][1])
-        complete = Model(sourceURL="https://github.com/owner/project")
-        dates._historyRows(complete, [record], None, "github")
-        self.assertIsNone(dates.publicationTime(complete))
-        self.assertIsNone(dates.publicationSource(complete))
-
-    def test_first_release_phrase_without_public_scope_is_not_evidence(self):
-        model = Model(sourceURL="https://github.com/owner/project")
-        dates._learnFirstPublication(model, [{"tag_name": "1.0", "body": "First release",
-                                             "published_at": "2020-01-02T12:00:00Z"}])
-        self.assertIsNone(dates.publicationTime(model))
 
     def test_native_submission_time_is_last_updated_and_never_first_publication(self):
         model = Model(

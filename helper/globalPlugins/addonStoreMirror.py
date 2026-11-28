@@ -252,6 +252,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self._enableStoreEnhancements()
 		self._enableChangelogs()
 		self._enableCustomization()
+		self._enableKeys()
 		self._addToolsMenuItems()
 		self._registerSettingsPanel()
 		self._refreshStore()
@@ -1046,12 +1047,12 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 	def _enableChangelogs(self):
 		"""Install the optional changelog adapter as one reversible transaction."""
 		try:
-			from ._addonStoreChangelogs import ChangelogFeature, enableSettings
+			from ._addonStoreChangelogs import ChangelogFeature
 		except ImportError:
 			# Unit tests load this global plugin as a standalone module; NVDA
 			# normally imports it in the globalPlugins package.
 			try:
-				from _addonStoreChangelogs import ChangelogFeature, enableSettings
+				from _addonStoreChangelogs import ChangelogFeature
 			except ImportError:
 				log.info("Changelog module unavailable")
 				return
@@ -1059,7 +1060,6 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		feature = ChangelogFeature(self)
 		try:
 			feature.enable()
-			enableSettings(self, SerrebiStoreSettingsPanel)
 		except Exception:
 			# Do not remove preceding feature patches when this optional adapter
 			# meets a future core API it does not understand.
@@ -1084,6 +1084,18 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 					setattr(owner, name, original)
 			del self._sourceSupportPatches[start:]
 			log.exception("Failed to add Store customization")
+
+	def _enableKeys(self):
+		try:
+			from ._addonStoreKeys import KeysFeature
+		except ImportError:
+			return
+		start = len(self._sourceSupportPatches)
+		try:
+			KeysFeature(self).enable(SerrebiStoreSettingsPanel)
+		except Exception:
+			self._restorePatchesFrom(start)
+			log.exception("Failed to add Add-on Store list keys")
 
 	def _enableBrowsingPreferences(self):
 		try:

@@ -1,10 +1,9 @@
 """Focused checks for the changelog and source-date adapter."""
 import importlib.util
+import io
 from pathlib import Path
 import sys
-import threading
 import types
-from http.client import IncompleteRead
 import unittest
 from urllib.error import HTTPError
 from unittest import mock
@@ -26,6 +25,31 @@ class ChangelogTests(unittest.TestCase):
         self.securePatch = mock.patch.object(changelogs, "isSecureDesktop", return_value=False)
         self.securePatch.start()
         self.addCleanup(self.securePatch.stop)
+
+    def test_previous_versions_mark_installed_and_offered_versions(self):
+        model = Model(addonVersionName="2.0", changelog="Native notes.",
+                      _addonHandlerModel=Model(version="1.0"))
+        rows = changelogs.historyRows(model, [
+            {"version": "2.0", "channel": "stable", "date": 1, "changelog": ""},
+            {"version": "1.5", "channel": "beta", "date": 0, "changelog": "Beta notes."},
+            {"version": "1.0", "channel": "stable", "date": 1700000000000, "changelog": "Old."},
+        ])
+        self.assertEqual(rows[0], ("2.0, this version", "Native notes."))
+        self.assertEqual(rows[1], ("1.5, beta", "Beta notes."))
+        self.assertTrue(rows[2][0].startswith("1.0, ") and rows[2][0].endswith(", installed"))
+
+    def test_previous_versions_always_list_the_offered_version(self):
+        model = Model(addonVersionName="3.0", changelog=None, channel=Model(value="stable"))
+        self.assertEqual(changelogs.historyRows(model, []),
+                         [("3.0, this version", "No release notes were published for this version.")])
+
+    def test_a_missing_history_file_is_no_history(self):
+        def missing(*_args, **_kwargs):
+            raise HTTPError("url", 404, "Not Found", None, io.BytesIO())
+        with mock.patch.object(changelogs, "urlopen", missing):
+            self.assertEqual(changelogs.fetchHistory("Some Add-on"), [])
+        self.assertEqual(changelogs.historyURL("Some Add-on"),
+                         "https://nvda.serrebiradio.com/history/some%20add-on.json")
 
     def test_non_finite_or_boolean_dates_are_unknown(self):
         for value in (True, float("nan"), float("inf"), -1):
@@ -61,131 +85,6 @@ class ChangelogTests(unittest.TestCase):
             [new, tiedA, tiedB, old, unknown],
             sorted(models, key=changelogs.sortKey),
         )
-
-    def test_history_cache_has_a_size_bound(self):
-        history = changelogs.ReleaseHistory(fetch=lambda _repo: [])
-        for index in range(changelogs.MAX_CACHED_REPOSITORIES + 1):
-            history.get("owner/repo%d" % index)
-        self.assertEqual(changelogs.MAX_CACHED_REPOSITORIES, len(history._cache))
-
-    def test_only_canonical_https_github_repository_is_accepted(self):
-        self.assertEqual("owner/project", changelogs.githubRepository("https://github.com/owner/project"))
-        for value in (
-            "http://github.com/owner/project", "https://github.com/owner/project/issues",
-            "https://user:password@github.com/owner/project", "https://evil.example/github.com/owner/project",
-        ):
-            self.assertIsNone(changelogs.githubRepository(value))
-
-    def test_catalog_notes_precede_github_history_and_fallback_is_explicit(self):
-        model = Model(sourceURL="https://github.com/owner/project", addonVersionName="2.0", homepage=None)
-        setattr(model, changelogs.MODEL_CHANGELOG_ATTRIBUTE, "Latest correction.")
-        history = changelogs.ReleaseHistory(fetch=lambda _repo: [{"tag_name": "1.0", "body": "Older note."}])
-        self.assertEqual(
-            [("2.0", "Latest correction.", "catalog"), ("1.0", "Older note.", "GitHub release")],
-            changelogs.historyForModel(model, history),
-        )
-        failed = changelogs.ReleaseHistory(
-            fetch=lambda _repo: (_ for _ in ()).throw(HTTPError("x", 429, "", {}, None)),
-        )
-        self.assertEqual("catalog; rateLimit", changelogs.historyForModel(model, failed)[0][2])
-
-    def test_source_preference_gates_fetching_and_does_not_mix_notes(self):
-        model = Model(sourceURL="https://github.com/owner/project", addonVersionName="2.0", homepage=None)
-        setattr(model, changelogs.MODEL_CHANGELOG_ATTRIBUTE, "Catalog correction.")
-        calls = []
-        history = changelogs.ReleaseHistory(
-            fetch=lambda repository: calls.append(repository) or [{"tag_name": "1.0", "body": "GitHub notes."}],
-        )
-        catalog = changelogs.historyForModel(model, history, "catalog")
-        self.assertEqual([], calls)
-        self.assertEqual([("2.0", "Catalog correction.", "catalog")], catalog)
-        github = changelogs.historyForModel(model, history, "github")
-        self.assertEqual([("1.0", "GitHub notes.", "GitHub release")], github)
-        self.assertNotIn("Catalog correction.", github[0][1])
-
-    def test_github_only_failure_does_not_fall_back_to_unrequested_catalog_notes(self):
-        model = Model(sourceURL="https://github.com/owner/project", addonVersionName="2.0", homepage=None)
-        setattr(model, changelogs.MODEL_CHANGELOG_ATTRIBUTE, "Catalog correction.")
-        history = changelogs.ReleaseHistory(fetch=lambda _repo: (_ for _ in ()).throw(OSError("offline")))
-        rows = changelogs.historyForModel(model, history, "github")
-        self.assertNotIn("Catalog correction.", rows[0][1])
-        self.assertEqual("networkError", rows[0][2])
-
-    def test_native_manifest_changelog_is_used_without_store_factory_metadata(self):
-        # NVDA 2025.1's external AddonManifestModel exposes the manifest but
-        # does not provide the newer ``changelog`` property.
-        model = Model(sourceURL=None, addonVersionName="1.0", homepage=None,
-                      manifest={"changelog": "Manifest notes."})
-        self.assertEqual(
-            [("1.0", "Manifest notes.", "catalog; notGitHub")],
-            changelogs.historyForModel(model, changelogs.ReleaseHistory(fetch=lambda _repo: [])),
-        )
-
-    def test_incomplete_http_read_uses_network_fallback(self):
-        model = Model(sourceURL="https://github.com/owner/project", addonVersionName="1.0", homepage=None)
-        history = changelogs.ReleaseHistory(
-            fetch=lambda _repo: (_ for _ in ()).throw(IncompleteRead(b"partial", 10)),
-        )
-        self.assertEqual("networkError", changelogs.historyForModel(model, history)[0][2])
-
-    def test_async_requests_share_a_repository_fetch_and_bound_workers(self):
-        started = []
-        release = threading.Event()
-        complete = threading.Event()
-        lock = threading.Lock()
-        active = [0]
-        peak = [0]
-
-        def fetch(repository):
-            with lock:
-                started.append(repository)
-                active[0] += 1
-                peak[0] = max(peak[0], active[0])
-            release.wait(2)
-            with lock:
-                active[0] -= 1
-            return [{"tag_name": repository, "body": "Notes"}]
-
-        history = changelogs.ReleaseHistory(fetch=fetch)
-        results = []
-        expected = changelogs.MAX_CONCURRENT_FETCHES + 3
-
-        def received(result, error):
-            results.append((result, error))
-            if len(results) == expected:
-                complete.set()
-
-        # These must join one fetch, while different repositories never run
-        # more than the scheduler's worker limit at the same time.
-        history.getAsync("owner/shared", received)
-        history.getAsync("owner/shared", received)
-        for index in range(expected - 2):
-            history.getAsync("owner/repo%d" % index, received)
-        self.assertEqual(1, started.count("owner/shared"))
-        self.assertLessEqual(peak[0], changelogs.MAX_CONCURRENT_FETCHES)
-        release.set()
-        self.assertTrue(complete.wait(2))
-        self.assertEqual(1, started.count("owner/shared"))
-        self.assertLessEqual(peak[0], changelogs.MAX_CONCURRENT_FETCHES)
-        self.assertEqual(expected, len(results))
-
-    def test_failed_refresh_keeps_successful_cached_notes(self):
-        now = [0]
-        responses = [[{"tag_name": "1.0", "body": "Good notes"}], OSError("offline")]
-        history = changelogs.ReleaseHistory(fetch=lambda _repo: responses.pop(0), now=lambda: now[0])
-        self.assertEqual(([{"tag_name": "1.0", "body": "Good notes"}], None), history.get("owner/project"))
-        now[0] += changelogs.CACHE_SECONDS + 1
-        self.assertEqual(
-            ([{"tag_name": "1.0", "body": "Good notes"}], "networkError"), history.get("owner/project"),
-        )
-
-    def test_cache_prevents_repeat_fetch_inside_ttl(self):
-        calls = []
-        now = [100]
-        history = changelogs.ReleaseHistory(fetch=lambda repo: calls.append(repo) or [], now=lambda: now[0])
-        history.get("owner/project")
-        history.get("owner/project")
-        self.assertEqual(["owner/project"], calls)
 
     def test_last_updated_choice_mapping_works_with_minimal_and_current_native_choices(self):
         # NVDA's current list includes Rank, while the minimal fixture does not.
@@ -346,7 +245,6 @@ class ChangelogTests(unittest.TestCase):
                     "originalPublicationSource": "https://evidence.example/initial",
                 },
             )
-            self.assertEqual("Notes", model.asdict()["changelog"])
             self.assertEqual(123, model.asdict()["releaseTime"])
             self.assertEqual(789, model.asdict()["lastUpdatedTime"])
             self.assertEqual(111, model.asdict()["originalPublicationTime"])
@@ -356,7 +254,6 @@ class ChangelogTests(unittest.TestCase):
             cached = dataManager._createInstalledStoreModelFromData(
                 {"changelog": "Cached", "releaseTime": 456, "lastUpdatedTime": 987},
             )
-            self.assertEqual("Cached", cached.asdict()["changelog"])
             self.assertEqual(987, cached.asdict()["lastUpdatedTime"])
         finally:
             for name, value in old.items():

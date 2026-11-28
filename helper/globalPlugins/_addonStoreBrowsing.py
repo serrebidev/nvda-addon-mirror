@@ -83,7 +83,9 @@ def _sourceKey(model: Any) -> str:
 
 #: Columns added after a user may already have saved a layout. They stay hidden
 #: until the user checks them, so an upgrade never changes what is spoken.
-_OPT_IN_COLUMNS = ("firstPublished",)
+_OPT_IN_COLUMNS = ("firstPublished", "disabled")
+#: Columns the helper computes itself; NVDA cannot sort by them.
+_OWN_COLUMNS = ("source", "firstPublished", "disabled")
 
 
 def _hiddenColumns(order: list[str], hidden: list[str]) -> list[str]:
@@ -96,6 +98,7 @@ def _layoutFields(fields: list, order: list[str], hidden: list[str]) -> list:
 	byName = {field.name: field for field in fields}
 	byName["source"] = "source"
 	byName["firstPublished"] = "firstPublished"
+	byName["disabled"] = "disabled"
 	hidden = set(hidden) - {"displayName"}
 	names = []
 	for name in list(order) + list(byName):
@@ -489,6 +492,9 @@ def enable(plugin: Any, settingsPanel: Any) -> None:
 			elif field == "firstPublished":
 				# Translators: Add-on Store column with the date of an add-on's first release.
 				label, width = _("First published"), 150
+			elif field == "disabled":
+				# Translators: Add-on Store column that says Disabled for a disabled add-on, else nothing.
+				label, width = _("Disabled"), 80
 			else:
 				label, width = field.displayString, field.width or 100
 			control.InsertColumn(control.GetColumnCount(), label, width=control.scaleSize(width))
@@ -504,6 +510,9 @@ def enable(plugin: Any, settingsPanel: Any) -> None:
 			if field == "source":
 				item = control._addonsListVM.getAddonAtIndex(row)
 				return getattr(item.model, "_serrebiStoreSource", "")
+			if field == "disabled":
+				model = control._addonsListVM.getAddonAtIndex(row).model
+				return _("Disabled") if getattr(model, "isDisabled", False) else ""
 			if field == "firstPublished":
 				from ._addonStoreChangelogs import publicationTime
 				from datetime import datetime
@@ -525,7 +534,7 @@ def enable(plugin: Any, settingsPanel: Any) -> None:
 		if not hasattr(control, "_serrebiColumnMap"):
 			return originalClick(control, evt)
 		field = control._serrebiColumnMap[evt.GetColumn()]
-		if field in ("source", "firstPublished"):
+		if field in _OWN_COLUMNS:
 			return
 		vm = control._addonsListVM
 		reverse = not vm._reverseSort if vm._sortByModelField == field else False
@@ -592,6 +601,7 @@ def enable(plugin: Any, settingsPanel: Any) -> None:
 		# Translators: The catalog-source column can be shown, hidden or moved.
 		byName["source"] = _("Source")
 		byName["firstPublished"] = _("First published")
+		byName["disabled"] = _("Disabled")
 		panel._columnNames = [
 			field if isinstance(field, str) else field.name
 			for field in _layoutFields(fields, _getSetting("columnOrder"), [])

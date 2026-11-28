@@ -10,6 +10,8 @@ Sources:
 
 Forgejo Actions publish it; the add-ons stay with their original authors and licenses.
 
+The helper add-on's optional list keys and hidden boxes follow ideas from [Add-on store Filter](https://github.com/oabi-siriwat/AddonStoreFilter) (Oabi Siriwat), [addonStoreLite](https://github.com/chaichaimee/addonStoreLite) and the [NVDA.RU Store](https://github.com/nvda-ru/Store) add-on. No code was copied from them.
+
 Questions and bug reports are welcome in the [SerrebiProjects Telegram group](https://t.me/SerrebiProjects). More serrebi projects: [projects.serrebiradio.com](https://projects.serrebiradio.com).
 
 

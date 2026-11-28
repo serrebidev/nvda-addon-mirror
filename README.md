@@ -227,6 +227,43 @@ before installing.
   Selecting several add-ons offers the same for all of them. Each appears
   only where NVDA does not already offer its own Remove, Disable, Enable or
   Help for that row.
+- **Previous versions.** The actions menu has "Previous versions" next to
+  NVDA's own "What's new". It lists every version the mirror knows of, newest
+  first, with its date and channel, and shows the release notes of the one
+  you select. The installed version and the one the Store offers are marked.
+  The list comes from the mirror's `history/{addonid}.json` (see "Version
+  history" below), so it needs no GitHub access and works for every source.
+- **Optional keys in the add-on list.** All off until you check them in the
+  settings group "Add-on list keys":
+  - The number keys 1 to 0 read one detail of the selected add-on: name,
+    description, status, version (both versions on Updatable), channel,
+    author or publisher, last updated, install date, minimum and last tested
+    NVDA version. Minus reads the whole Other details box, even when it is
+    hidden.
+  - Left and Right Arrow switch tabs without leaving the list. They stop at
+    the first and last tab unless "Wrap around" is checked.
+  - F1 reads the description, Shift+F1 the "What's new" notes; press twice
+    to copy. F2 downloads the add-on file to a folder you choose (Downloads
+    if empty), F3 copies its download link, F4 opens that folder. F5 says the
+    version, twice the minimum and last tested NVDA versions, three times
+    copies all of it. F6 copies the homepage and F7 the source page; press
+    twice to open them. Alt+1, Alt+2 and Alt+3 move to the search field, the
+    list and the details.
+- **Hiding parts of the Store.** The settings group "Add-on Store boxes"
+  lists Sort by column, Channel, Enabled/disabled, Include incompatible
+  add-ons, Search, Description and Other details, all shown at first.
+  Uncheck one and the Store hides it, so Tab skips it; hiding Search also
+  clears it. "Show and hide boxes from the add-on list's context menu" adds
+  the same switches, and "Wrap around tabs", to the list's context menu.
+- **Hiding tabs.** In "Store tabs and defaults...", the tab list is a
+  checklist: uncheck a tab to hide it. One tab always stays shown. When NVDA
+  asks for a hidden tab, for example after an update notice, the Store opens
+  on the first shown one.
+- **Shorter speech in the list.** "Columns to show, in announcement order"
+  decides what NVDA says for each add-on. Besides NVDA's own columns it offers
+  Source, First published and Disabled, which says "Disabled" only for a
+  disabled add-on. For example Name, Installed version, Author, Install date
+  and Disabled speak only what you need while arrowing through Installed.
 
 2. **Edit `nvda.ini`** manually:
    ```ini
@@ -248,6 +285,26 @@ The site publishes [rejected.html](https://nvda.serrebiradio.com/rejected.html)
 — every candidate excluded while building the mirror, grouped by reason
 (voice/data packs skipped, no download URL, …), with an
 in-page filter. The same data is available as JSON at `rejected.json`.
+
+## Version history
+
+Each published add-on also gets `history/{addonid}.json` (the ID in lower
+case): its versions, newest first, each with `version`, `channel`, `date`
+(milliseconds, 0 when unknown) and `changelog`. The helper's "Previous
+versions" dialog reads it. Three sources fill it:
+
+- NV Access's [addon-datastore](https://github.com/nvaccess/addon-datastore)
+  keeps every version it ever accepted. The build downloads that repository's
+  archive from GitHub's code host at most once a day, and only when its ETag
+  changed.
+- Author release listings (GitHub and Forgejo) already fetched for the
+  author sources carry every release's notes.
+- Every build adds the versions it publishes. The previous file is merged
+  in, so catalogs that only ever state their current version still build a
+  history over time.
+
+`historyState.json` beside the folder holds the archive's ETag and last
+check.
 
 ## Browsing the catalog on the web
 

@@ -56,6 +56,19 @@ def bundle(text, oversized=False):
     return out.getvalue()
 
 
+def datastore_archive(files):
+    """A codeload-style tarball of addon-datastore's addons/ directory."""
+    import tarfile
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w:gz") as archive:
+        for path, data in files.items():
+            raw = json.dumps(data).encode()
+            info = tarfile.TarInfo("addon-datastore-master/addons/" + path)
+            info.size = len(raw)
+            archive.addfile(info, io.BytesIO(raw))
+    return out.getvalue()
+
+
 class Response(io.BytesIO):
     def __init__(self, body, status, url, headers):
         super().__init__(body)
@@ -198,6 +211,17 @@ class Scenario:
             "VisionAssistant", self.vision, "2026.10.22", source="official",
             last=(2026, 3, 0), sha256=hashlib.sha256(vision).hexdigest(),
         ))
+        # NV Access's datastore remembers the release before it.
+        serve(mirror.OFFICIAL_HISTORY_URL, datastore_archive({
+            "VisionAssistant/2026.5.1.json": {
+                "addonId": "VisionAssistant", "addonVersionName": "2026.5.1",
+                "channel": "stable", "submissionTime": "1700000000000",
+                "changelog": "Older notes.",
+            },
+        }))
+        # An author's release listing knows every release it ever made.
+        self.owners[0]["release_history"] = [mirror.history_record(
+            "0.9", "stable", 1600000000000, "First release.")]
 
         # Hashed before names were captured: answers 304 for ever.
         self.stuck = BASE + "stuck.nvda-addon"
@@ -422,6 +446,20 @@ class EndToEndTests(unittest.TestCase):
         self.ids = self.third.by_id()
 
     # ---- the store loads ----------------------------------------------
+
+    def test_a_history_file_lists_earlier_versions(self):
+        history = json.loads(self.third.text("history", "visionassistant.json"))
+        self.assertEqual(
+            [(r["version"], r["changelog"]) for r in history if r["channel"] == "stable"],
+            [("2026.10.22", ""), ("2026.5.1", "Older notes.")],
+        )
+        owner = json.loads(self.third.text("history", "owneraddon.json"))
+        self.assertIn(("0.9", "First release."), [(r["version"], r["changelog"]) for r in owner])
+
+    def test_the_official_archive_is_fetched_once_a_day(self):
+        url = mirror.OFFICIAL_HISTORY_URL
+        self.assertEqual(self.s.internet.count(url, "full"), 1)
+        self.assertEqual(self.s.internet.count(url, "304"), 1)
 
     def test_every_published_file_loads_in_nvda(self):
         for lang in ("en", "de"):

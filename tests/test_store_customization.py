@@ -127,6 +127,14 @@ class StoreCustomizationTests(unittest.TestCase):
         self.config.conf["serrebiStore"]["tabDefaults"] = "{bad json"
         self.assertEqual({}, self.module.tabDefaults())
 
+    def test_hidden_tabs_leave_the_store_and_never_all_of_it(self):
+        settings = self.config.conf["serrebiStore"]
+        self.assertEqual(list(self.module.TABS), self.module.shownTabs())
+        settings.update({"tabOrder": ["AVAILABLE"], "hiddenTabs": ["UPDATE", "FAVOURITES", 3]})
+        self.assertEqual(["AVAILABLE", "INSTALLED", "INCOMPATIBLE"], self.module.shownTabs())
+        settings["hiddenTabs"] = list(self.module.TABS)
+        self.assertEqual(self.module.tabOrder(), self.module.shownTabs())
+
 
 if __name__ == "__main__":
     unittest.main()

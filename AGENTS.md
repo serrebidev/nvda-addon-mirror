@@ -142,6 +142,19 @@ a wrong date. Never page further or guess from repo `created_at`: the
 official store's `submissionTime` is the listed version's date, not the first.
 `_needs_release_history()` forces one full listing per cached repo, once.
 
+## Version history files are their own cache
+
+`public/history/{addonid}.json` feeds the helper's Previous versions dialog
+(the helper's own GitHub release fetcher was retired 2026-11-28).
+`write_histories()` merges the previous published file with this build's
+rows, the candidates' release-listing `history` and the addon-datastore
+archive, so deleting `public/` loses only what no source still states.
+The archive comes from codeload (no API quota) at most once per
+`DOWNLOAD_RECHECK_SECONDS`, with its ETag in `public/historyState.json`.
+Release history rides on the owner listings already fetched; a candidate
+without `history` forces one full listing, once, like `highest_asset`.
+Never fetch bundles or extra API pages for history.
+
 ## Two add-ons, one manifest name
 
 NVDA keys add-ons by manifest `name`, so two authors' add-ons sharing one

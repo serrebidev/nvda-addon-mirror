@@ -1,0 +1,147 @@
+"""Add-on list keys: detail keys, arrow tab switching and the F-keys."""
+import importlib.util
+from pathlib import Path
+import sys
+import types
+import unittest
+from unittest import mock
+
+FOLDER = Path(__file__).resolve().parents[1] / "helper" / "globalPlugins"
+
+
+class Event:
+    def __init__(self, key, modifiers=0, raw=None):
+        self.key, self.modifiers, self.raw = key, modifiers, key if raw is None else raw
+        self.skipped = False
+
+    def GetKeyCode(self): return self.key
+    def GetModifiers(self): return self.modifiers
+    def GetRawKeyCode(self): return self.raw
+    def Skip(self): self.skipped = True
+
+
+class Book:
+    def __init__(self, names):
+        self.names, self.index, self.focused = names, 0, False
+    def GetPageCount(self): return len(self.names)
+    def GetSelection(self): return self.index
+    def GetPageText(self, index): return self.names[index]
+    def ChangeSelection(self, index): self.index = index
+    def SetFocus(self): self.focused = True
+
+
+class StoreKeysTests(unittest.TestCase):
+    def setUp(self):
+        self.config = types.ModuleType("config")
+        self.config.conf = {"serrebiStore": {}}
+        self.spoken = []
+        ui = types.ModuleType("ui")
+        ui.message = self.spoken.append
+        wx = types.ModuleType("wx")
+        wx.MOD_NONE, wx.MOD_ALT, wx.MOD_SHIFT = 0, 1, 4
+        wx.WXK_LEFT, wx.WXK_RIGHT, wx.WXK_F1, wx.WXK_F2, wx.WXK_F4, wx.WXK_F5, wx.WXK_F7 = (
+            314, 316, 340, 341, 343, 344, 346)
+        self.focus = None
+        wx.Window = types.SimpleNamespace(FindFocus=lambda: self.focus)
+        globalVars = types.ModuleType("globalVars")
+        globalVars.appArgs = types.SimpleNamespace(secure=False)
+        package = types.ModuleType("storeKeysPackage")
+        package.__path__ = [str(FOLDER)]
+        modules = {"config": self.config, "wx": wx, "ui": ui, "globalVars": globalVars,
+                   "storeKeysPackage": package}
+        patcher = mock.patch.dict(sys.modules, modules)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        spec = importlib.util.spec_from_file_location(
+            "storeKeysPackage._addonStoreKeys", FOLDER / "_addonStoreKeys.py")
+        self.module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = self.module
+        spec.loader.exec_module(self.module)
+        self.feature = self.module.KeysFeature(plugin=None)
+
+    def dialog(self, tab="AVAILABLE", **model):
+        values = dict(displayName="Tool", description="Does things.", addonVersionName="2.0",
+                      channel=types.SimpleNamespace(displayString="Stable"), publisher="Pub",
+                      minimumNVDAVersion=(2025, 1, 0), lastTestedNVDAVersion=(2026, 3, 0),
+                      URL="https://host.invalid/a/tool-2.0.nvda-addon", submissionTime=None)
+        values.update(model)
+        item = types.SimpleNamespace(model=types.SimpleNamespace(**values),
+                                     status=types.SimpleNamespace(displayString="Available"))
+        store = types.SimpleNamespace(
+            listVM=types.SimpleNamespace(getSelection=lambda: item),
+            _filteredStatusKey=types.SimpleNamespace(name=tab))
+        dialog = types.SimpleNamespace(_storeVM=store, addonListView=object(),
+                                       addonListTabs=Book(["Installed", "Updatable", "Available"]))
+        dialog.onListTabPageChange = lambda event: dialog.addonListTabs.SetFocus()
+        dialog.addonListView = types.SimpleNamespace(SetFocus=lambda: None)
+        self.focus = dialog.addonListView
+        return dialog
+
+    def press(self, dialog, key, modifiers=0, raw=None):
+        event = Event(key, modifiers, raw)
+        self.feature.keyPressed(dialog, event)
+        return event
+
+    def test_every_key_is_off_until_its_setting_is_on(self):
+        dialog = self.dialog()
+        for key, raw in ((ord("1"), 0x31), (316, None), (340, None), (ord("1"), None)):
+            self.assertTrue(self.press(dialog, key, raw=raw).skipped)
+        self.assertEqual([], self.spoken)
+
+    def test_number_keys_read_one_detail_and_minus_reads_other_details(self):
+        self.config.conf["serrebiStore"]["detailKeys"] = True
+        dialog = self.dialog(tab="UPDATE", _addonHandlerModel=types.SimpleNamespace(version="1.0"))
+        dialog.addonDetailsView = types.SimpleNamespace(
+            otherDetailsTextCtrl=types.SimpleNamespace(GetValue=lambda: "ID: tool"))
+        for raw in (0x31, 0x34, 0x36, 0x38, 0xBD):
+            self.assertFalse(self.press(dialog, raw, raw=raw).skipped)
+        self.assertEqual(self.spoken, [
+            "Name. Tool", "Installed version. 1.0, Available version 2.0", "Publisher. Pub",
+            "Install date. none", "Other details. ID: tool",
+        ])
+        self.assertTrue(self.press(dialog, ord("1"), modifiers=2, raw=0x31).skipped)
+
+    def test_arrows_switch_tabs_and_stay_in_the_list(self):
+        self.config.conf["serrebiStore"]["arrowTabs"] = True
+        dialog = self.dialog()
+        book = dialog.addonListTabs
+        self.press(dialog, 314)
+        self.assertEqual((book.index, self.spoken[-1]), (0, "Already at the first tab"))
+        self.press(dialog, 316)
+        self.assertEqual((book.index, self.spoken[-1], book.focused), (1, "Updatable", False))
+        book.index = 2
+        self.press(dialog, 316)
+        self.assertEqual(self.spoken[-1], "Already at the last tab")
+        self.config.conf["serrebiStore"]["wrapTabs"] = True
+        self.press(dialog, 316)
+        self.assertEqual((book.index, self.spoken[-1]), (0, "Installed"))
+
+    def test_function_keys_copy_on_a_double_press(self):
+        self.config.conf["serrebiStore"]["functionKeys"] = True
+        dialog = self.dialog()
+        copied = []
+        with mock.patch.object(self.module, "_copy", copied.append):
+            self.press(dialog, 340)
+            self.press(dialog, 340)
+            self.press(dialog, 340, modifiers=4)
+        self.assertEqual(self.spoken, ["Does things.", "No changes are listed for this version."])
+        self.assertEqual(copied, ["Does things."])
+
+    def test_a_quick_repeat_counts_and_a_slow_one_starts_again(self):
+        with mock.patch.object(self.module.time, "monotonic", side_effect=[0, 0.3, 0.6, 2.0]):
+            self.assertEqual([self.feature.presses("F5") for _ in range(4)], [1, 2, 3, 1])
+
+    def test_download_names_never_leave_the_folder(self):
+        model = types.SimpleNamespace(URL="https://h.invalid/x/My%20Tool-1.0.nvda-addon",
+                                      addonId="tool", addonVersionName="1.0")
+        self.assertEqual(self.module.downloadName(model), "My Tool-1.0.nvda-addon")
+        model.URL = "https://h.invalid/download?id=5"
+        self.assertEqual(self.module.downloadName(model), "tool-1.0.nvda-addon")
+        model.URL, model.addonId = "https://h.invalid/x/..%2F..%2Fevil.nvda-addon", "x"
+        self.assertNotIn("/", self.module.downloadName(model))
+        model.URL = "file:///C:/evil.nvda-addon"
+        self.assertEqual(self.module.downloadName(model), "x-1.0.nvda-addon")
+
+
+if __name__ == "__main__":
+    unittest.main()

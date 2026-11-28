@@ -13,6 +13,7 @@ TABS = ("INSTALLED", "UPDATE", "AVAILABLE", "INCOMPATIBLE", "FAVOURITES")
 FAVOURITES = "FAVOURITES"
 _SPEC = {
 	"tabOrder": "string_list(default=list())",
+	"hiddenTabs": "string_list(default=list())",
 	"sortOrder": "string_list(default=list())",
 	"tabDefaults": "string(default='{}')",
 	"sortOnEnter": "boolean(default=False)",
@@ -124,6 +125,16 @@ def _dateAlias(key):
 
 def tabOrder():
 	return orderedKeys(_setting("tabOrder", []), TABS)
+
+
+def hiddenTabs():
+	value = _setting("hiddenTabs", [])
+	return {key for key in value if key in TABS} if isinstance(value, (list, tuple)) else set()
+
+
+def shownTabs():
+	"""Tabs in display order without the hidden ones; never none at all."""
+	return [key for key in tabOrder() if key not in hiddenTabs()] or tabOrder()
 
 
 def tabDefaults():
@@ -244,14 +255,21 @@ class PreferencesDialog(wx.Dialog):
 		from gui import guiHelper
 		self.feature = feature
 		self.order = orderedKeys(draft["tabOrder"], TABS)
+		self.hidden = set(draft.get("hiddenTabs", ()))
 		self.defaults = {key: dict(value) for key, value in draft["tabDefaults"].items()}
 		self.sortOrder = list(draft["sortOrder"])
 		self.current = None
 		dialogRef = weakref.ref(self)
 		sizer = wx.BoxSizer(wx.VERTICAL)
 		helper = guiHelper.BoxSizerHelper(self, sizer=sizer)
-		self.tabs = helper.addLabeledControl(_("&Tabs in display order:"), wx.ListBox,
-			choices=[feature.tabLabel(key) for key in self.order])
+		from gui import nvdaControls
+		# Translators: Checklist of the store's tabs; unchecked tabs are hidden.
+		self.tabs = helper.addLabeledControl(_("&Tabs in display order, checked tabs are shown:"),
+			nvdaControls.CustomCheckListBox, choices=[feature.tabLabel(key) for key in self.order])
+		self._checkTabs()
+		self.tabs.Bind(wx.EVT_CHECKLISTBOX, lambda event: (
+			current.checkTab(event) if (current := dialogRef()) is not None else event.Skip()
+		))
 		self.tabs.SetMinSize((440, 160))
 		for delta, label in ((-1, _("Move tab &up")), (1, _("Move tab &down"))):
 			button = helper.addItem(wx.Button(self, label=label))
@@ -299,6 +317,22 @@ class PreferencesDialog(wx.Dialog):
 			if saved.get("channel") in self.channelKeys else 0)
 
 
+	def _checkTabs(self):
+		for index, key in enumerate(self.order):
+			self.tabs.Check(index, key not in self.hidden)
+
+	def checkTab(self, event):
+		key = self.order[event.GetInt()]
+		if self.tabs.IsChecked(event.GetInt()):
+			self.hidden.discard(key)
+		elif len(self.hidden) + 1 >= len(self.order):
+			self.tabs.Check(event.GetInt(), True)
+			import ui
+			# Translators: Spoken when unchecking the last shown store tab.
+			ui.message(_("At least one tab must stay shown."))
+		else:
+			self.hidden.add(key)
+
 	def move(self, delta):
 		index = self.tabs.GetSelection()
 		other = index + delta
@@ -306,6 +340,7 @@ class PreferencesDialog(wx.Dialog):
 			return
 		self.order[index], self.order[other] = self.order[other], self.order[index]
 		self.tabs.Set([self.feature.tabLabel(key) for key in self.order])
+		self._checkTabs()
 		self.tabs.SetSelection(other)
 		import ui
 		ui.message(_("{item}, position {position} of {total}").format(
@@ -323,7 +358,8 @@ class PreferencesDialog(wx.Dialog):
 
 	def result(self):
 		self.saveTab()
-		return {"tabOrder": list(self.order), "tabDefaults": self.defaults, "sortOrder": self.sortOrder}
+		return {"tabOrder": list(self.order), "tabDefaults": self.defaults, "sortOrder": self.sortOrder,
+			"hiddenTabs": [key for key in self.order if key in self.hidden]}
 
 
 class _SelectionEvent:
@@ -452,6 +488,10 @@ class CustomizationFeature:
 		wanted = getattr(dialog, "_serrebiInitialTab", None)
 		if wanted is None:
 			wanted = native[max(oldIndex, 0)].name
+		shown = shownTabs()
+		if wanted not in shown:
+			# NVDA asked for a hidden tab (an update notice opens Updatable).
+			wanted = shown[0]
 		page = book.GetPage(0)
 		book.Unbind(wx.EVT_NOTEBOOK_PAGE_CHANGED)
 		dialog._serrebiBuildingTabs = True
@@ -460,7 +500,7 @@ class CustomizationFeature:
 			while book.GetPageCount():
 				if not book.RemovePage(book.GetPageCount() - 1):
 					raise RuntimeError("Cannot reorder Add-on Store tabs")
-			dialog._serrebiTabNames = tabOrder()
+			dialog._serrebiTabNames = shown
 			for key in dialog._serrebiTabNames:
 				book.AddPage(page, self.tabLabel(key))
 			book.ChangeSelection(dialog._serrebiTabNames.index(wanted))
@@ -629,7 +669,7 @@ class CustomizationFeature:
 		def init(dialog, *args, **kwargs):
 			dialogRef = weakref.ref(dialog)
 			def resolveInitial(name):
-				name = name if name in TABS else tabOrder()[0]
+				name = name if name in shownTabs() else shownTabs()[0]
 				dialog = dialogRef()
 				if dialog is not None:
 					dialog._serrebiInitialTab = name
@@ -721,7 +761,7 @@ class CustomizationFeature:
 				return originalColumnClick(control, event)
 			index = event.GetColumn()
 			fields = getattr(control, "_serrebiColumnMap", [])
-			if not 0 <= index < len(fields) or fields[index] in ("source", "firstPublished"):
+			if not 0 <= index < len(fields) or fields[index] in ("source", "firstPublished", "disabled"):
 				return
 			field = fields[index]
 			name = field if isinstance(field, str) else field.name
@@ -855,6 +895,7 @@ class CustomizationFeature:
 			helper = guiHelper.BoxSizerHelper(panel, sizer=sizer)
 			panel._serrebiCustomizationDraft = {
 				"tabOrder": tabOrder(), "sortOrder": _setting("sortOrder", []), "tabDefaults": tabDefaults(),
+				"hiddenTabs": sorted(hiddenTabs()),
 			}
 			panel._serrebiCustomizationChecks = {}
 			for key, label in (
@@ -883,6 +924,7 @@ class CustomizationFeature:
 			section = config.conf["serrebiStore"]
 			draft = panel._serrebiCustomizationDraft
 			section["tabOrder"] = draft["tabOrder"]
+			section["hiddenTabs"] = draft["hiddenTabs"]
 			section["sortOrder"] = draft["sortOrder"]
 			section["tabDefaults"] = json.dumps(draft["tabDefaults"], ensure_ascii=False)
 			for key, check in panel._serrebiCustomizationChecks.items():
