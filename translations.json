@@ -5537,7 +5537,7 @@
       "description": "Reads OLX and Vinted headings and listing descriptions, with filters, search and favourite lists, on OLX, Vinted and Allegro Lokalnie in Chrome and Firefox."
     },
     "rapidOcr": {
-      "description": "This add-on runs RapidOCR (an ONNX implementation of the PaddleOCR model) in NVDA's built-in Python,"
+      "description": "This add-on runs RapidOCR (an ONNX implementation of the PaddleOCR models) inside NVDA's built-in Python, providing a local, offline OCR service to other NVDA add-ons. Models are read only from the local model library; nothing connects to the network at runtime. The add-on is a pure service: it provides no recognition entry point or results window of its own; other add-ons perform recognition through its service API. Its settings panel manages the service, the model library, model selection, performance, advanced parameters and diagnostics. The add-on is not affiliated with NV Access, RapidAI or Baidu/PaddlePaddle, and is licensed under GPL-2.0-or-later."
     }
   }
 }
