@@ -34,9 +34,11 @@ re-downloads look like abuse.
 - `apply_manifest_claims()` publishes the corrected version while
   `cached_download()` keeps keying on `catalog_version`. Comparing the corrected
   one would look like a new release and re-download the bundle.
-- The refresh runs every half hour from a systemd timer on the owner's
-  server (`scripts/mirror-cron.sh`), using the host's gh token (5000
-  requests an hour) and polling authors less. Do
+- The refresh runs on the hour and half hour from launchd on the owner's
+  Mac (`scripts/mirror-cron-mac.sh`, deploying to the server over SSH),
+  using the Mac's gh token (5000 requests an hour) and polling authors
+  less. The server's systemd timer (`scripts/mirror-cron.sh`) is a disabled
+  fallback; never run both. Do
   not promise a ten-minute refresh anywhere; half-hourly is the honest number.
 - **Stay comfortably under every GitHub limit (owner, 2026-11-12).** The
   owner's account was suspended 2026-11-09 for an unstated reason and the
@@ -228,7 +230,7 @@ first, which fills missing fields through the owner's muse.ai agent and
 commits them; the manual flow below is the fallback when that step fails.
 
 1. Read the queue from the newest run:
-   `ssh root@100.103.9.33 'grep TRANSLATION-QUEUE /var/log/nvda-addon-mirror.log | tail -40'`.
+   `ssh serrebi@100.65.126.126 'grep TRANSLATION-QUEUE ~/Library/Logs/nvda-addon-mirror.log | tail -40'`.
    Each line after the prefix is one JSON finding: `addonId`, `sourceURL`,
    and `fields` with the full non-English `text`.
    `TRANSLATION-QUEUE-EMPTY` means nothing to do. The open `translation-gap`

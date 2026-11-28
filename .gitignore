@@ -33,3 +33,7 @@ autoTranslationSources.json
 
 # Built helper add-on packages
 dist/
+
+# Per-run refresh scratch: translation findings and the flock file.
+findings.json
+.mirror-cron.lock

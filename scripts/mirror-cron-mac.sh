@@ -31,8 +31,14 @@ log() {
 }
 
 mkdir -p "$(dirname "$LOG")"
+# Each run appends about 2000 lines; keep the newest 5 MB once it passes 20 MB.
+if [ "$(stat -f%z "$LOG" 2>/dev/null || echo 0)" -gt 20000000 ]; then
+    tail -c 5000000 "$LOG" > "$LOG.tmp" && mv "$LOG.tmp" "$LOG"
+fi
 exec >>"$LOG" 2>&1
 log "--- refresh start (mac) ---"
+# /usr/bin/python3 is Apple's 3.9; the PATH above makes this Homebrew's.
+log "using $(command -v python3) ($(python3 --version 2>&1))"
 
 if [ -f "$ENV_FILE" ]; then
     set -a

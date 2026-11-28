@@ -11,8 +11,13 @@
   </array>
   <key>WorkingDirectory</key>
   <string>/Users/serrebi/nvda-addon-mirror</string>
-  <key>StartInterval</key>
-  <integer>1800</integer>
+  <!-- On the hour and half hour. StartInterval counted from the end of the
+       previous ~9 minute build, so runs drifted to every ~40 minutes. -->
+  <key>StartCalendarInterval</key>
+  <array>
+    <dict><key>Minute</key><integer>0</integer></dict>
+    <dict><key>Minute</key><integer>30</integer></dict>
+  </array>
   <key>RunAtLoad</key>
   <false/>
   <key>StandardOutPath</key>
