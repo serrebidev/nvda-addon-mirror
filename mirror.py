@@ -6634,10 +6634,17 @@ def main():
     if excluded_names or pinned_repos:
         kept = []
         excluded_count = 0
+        pins = {(e.get("name") or "").casefold(): e for e in todo if e.get("source") == "pinned"}
         for e in todo:
             if e.get("source") != "pinned" and (
                     e.get("name") in excluded_names
                     or (e.get("download_url") or "").casefold().startswith(pinned_repos)):
+                # A pin of the same add-on (the owner's own, pinned on
+                # Forgejo) takes over the author row's release notes. A fork
+                # pin has its own ID, so it never inherits the original's.
+                pin = pins.get((e.get("name") or "").casefold())
+                if pin is not None and e.get("release_history") and not pin.get("release_history"):
+                    pin["release_history"] = e["release_history"]
                 rejected.append({
                     "addonId": e.get("name"),
                     "source": e.get("source"),

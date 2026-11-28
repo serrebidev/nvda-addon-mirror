@@ -219,6 +219,20 @@ class Scenario:
                 "changelog": "Older notes.",
             },
         }))
+        # The owner pins their own Forgejo add-on: the pin replaces the
+        # author row, and must keep that row's release notes.
+        own = bundle(manifest_text("ownPinned", "3.0"))
+        serve(f"{SITE}/downloads/ownPinned-3.0.nvda-addon", own)
+        own_repo = mirror.FORGEJO_WEB + "/serrebi/ownPinned"
+        own_url = own_repo + "/releases/download/v3/ownPinned-3.0.nvda-addon"
+        self.pinned.append(row(
+            "ownPinned", own_url, "3.0", source="pinned", source_url=own_repo,
+            sha256=hashlib.sha256(own).hexdigest(), _patched_bytes=own,
+        ))
+        self.forgejo.append(row(
+            "ownPinned", own_url, "3.0", source="forgejo_owner",
+            release_history=[mirror.history_record("2.0", "stable", 1600000000000, "Two.")],
+        ))
         # An author's release listing knows every release it ever made.
         self.owners[0]["release_history"] = [mirror.history_record(
             "0.9", "stable", 1600000000000, "First release.")]
@@ -459,6 +473,10 @@ class EndToEndTests(unittest.TestCase):
         for text in (self.first_owner_history, self.third.text("history", "owneraddon.json")):
             owner = json.loads(text)
             self.assertIn(("0.9", "First release."), [(r["version"], r["changelog"]) for r in owner])
+
+    def test_a_pin_keeps_the_release_notes_of_the_row_it_replaces(self):
+        history = json.loads(self.third.text("history", "ownpinned.json"))
+        self.assertEqual([r["version"] for r in history], ["3.0", "2.0"])
 
     def test_the_official_archive_is_fetched_once_a_day(self):
         url = mirror.OFFICIAL_HISTORY_URL
