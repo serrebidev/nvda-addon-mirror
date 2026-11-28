@@ -104,7 +104,7 @@ def fetchReadme(urls):
 
 
 def historyRows(model, records):
-	"""(label, notes) per version; the model's own version is always listed."""
+	"""(label, notes, version, download URL) per version; the model's own version is always listed."""
 	current = str(getattr(model, "addonVersionName", "") or "")
 	handler = getattr(model, "_addonHandlerModel", None)
 	installed = str(getattr(handler, "version", "") or "")
@@ -112,7 +112,7 @@ def historyRows(model, records):
 	records = list(records)
 	if current and not any(record["version"] == current for record in records):
 		records.insert(0, {"version": current, "channel": getattr(getattr(model, "channel", None), "value", ""),
-			"date": 0, "changelog": native or ""})
+			"date": 0, "changelog": native or "", "url": getattr(model, "URL", "")})
 	rows = []
 	for record in records:
 		version = record["version"]
@@ -133,7 +133,9 @@ def historyRows(model, records):
 		if not isinstance(notes, str) or not notes.strip():
 			notes = native if version == current and native else \
 				_("No release notes were published for this version.")
-		rows.append((", ".join(part for part in parts if part), notes))
+		url = record.get("url") or (getattr(model, "URL", "") if version == current else "")
+		rows.append((", ".join(part for part in parts if part), notes, version,
+			url if isinstance(url, str) and url.startswith("https://") else ""))
 	return rows
 
 
@@ -606,7 +608,7 @@ class ChangelogFeature:
 		sizer = wx.BoxSizer(wx.VERTICAL)
 		# Translators: Label of the list of an add-on's versions.
 		sizer.Add(wx.StaticText(dialog, label=_("&Versions:")), 0, wx.ALL, 8)
-		choice = wx.ListBox(dialog, choices=[label for label, notes in rows])
+		choice = wx.ListBox(dialog, choices=[row[0] for row in rows])
 		sizer.Add(choice, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, 8)
 		# Translators: Label of the release notes of the selected version.
 		sizer.Add(wx.StaticText(dialog, label=_("Release &notes:")), 0, wx.ALL, 8)
@@ -628,8 +630,26 @@ class ChangelogFeature:
 		dialog.Bind(wx.EVT_CHAR_HOOK, onKey)
 		choice.SetSelection(0)
 		choose()
+		buttons = wx.BoxSizer(wx.HORIZONTAL)
+		# Translators: Saves the selected version's add-on file to the download folder.
+		download = wx.Button(dialog, label=_("&Download this version"))
+		def onDownload(_evt):
+			selection = choice.GetSelection()
+			if selection == wx.NOT_FOUND:
+				return
+			_label, _notes, version, url = rows[selection]
+			if not url:
+				import ui
+				# Translators: The mirror knows no file for the selected version.
+				ui.message(_("No download link is known for this version."))
+				return
+			from ._addonStoreKeys import downloadFile, downloadName
+			downloadFile(url, downloadName(model, url, version))
+		download.Bind(wx.EVT_BUTTON, onDownload)
+		buttons.Add(download, 0, wx.RIGHT, 8)
 		close = wx.Button(dialog, wx.ID_CANCEL, label=_("&Close"))
-		sizer.Add(close, 0, wx.ALL, 8)
+		buttons.Add(close, 0)
+		sizer.Add(buttons, 0, wx.ALL, 8)
 		dialog.SetSizerAndFit(sizer)
 		dialog.SetSize((750, 600))
 		choice.SetFocus()

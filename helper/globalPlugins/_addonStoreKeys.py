@@ -97,12 +97,50 @@ def _webURL(value):
 	return value if parts.scheme in ("https", "http") and parts.netloc else ""
 
 
-def downloadName(model):
+def downloadName(model, url=None, version=None):
 	"""The release's own file name, or NVDA's {addonId}-{version} when it has none."""
-	name = unquote(os.path.basename(urlsplit(_webURL(getattr(model, "URL", ""))).path))
+	url = getattr(model, "URL", "") if url is None else url
+	version = getattr(model, "addonVersionName", "") if version is None else version
+	name = unquote(os.path.basename(urlsplit(_webURL(url)).path))
 	if not name.casefold().endswith(".nvda-addon"):
-		name = "%s-%s.nvda-addon" % (getattr(model, "addonId", "addon"), getattr(model, "addonVersionName", ""))
+		name = "%s-%s.nvda-addon" % (getattr(model, "addonId", "addon"), version)
 	return _ILLEGAL_FILE_CHARS.sub("-", name).strip(" .") or "addon.nvda-addon"
+
+
+def downloadFile(url, name):
+	"""Save one add-on file to the download folder in the background, saying how it went.
+
+	Only ever started by the user, one file per request.
+	"""
+	import ui
+	url = _webURL(url)
+	if not url:
+		ui.message(_("No link"))
+		return
+	folder = downloadFolder()
+	# Translators: Spoken when a download of an add-on file starts.
+	ui.message(_("Downloading {name}").format(name=name))
+	def work():
+		path = os.path.join(folder, name)
+		partial = path + ".part"
+		try:
+			os.makedirs(folder, exist_ok=True)
+			request = Request(url, headers={"User-Agent": "addonStoreMirror"})
+			with urlopen(request, timeout=60) as response, open(partial, "wb") as out:
+				while chunk := response.read(256 * 1024):
+					out.write(chunk)
+			os.replace(partial, path)
+			# Translators: Spoken when a download of an add-on file finished.
+			message = _("Downloaded {name}").format(name=name)
+		except Exception:
+			try:
+				os.remove(partial)
+			except OSError:
+				pass
+			# Translators: Spoken when a download of an add-on file failed.
+			message = _("Could not download {name}").format(name=name)
+		wx.CallAfter(ui.message, message)
+	threading.Thread(target=work, name="serrebiStoreDownload", daemon=True).start()
 
 
 def _native(text):
@@ -409,36 +447,7 @@ class KeysFeature:
 			_open(url) if presses > 1 else _copy(_webURL(url))
 
 	def download(self, model):
-		import ui
-		url = _webURL(getattr(model, "URL", ""))
-		if not url:
-			ui.message(_("No link"))
-			return
-		folder = downloadFolder()
-		name = downloadName(model)
-		# Translators: Spoken when F2 starts downloading the selected add-on.
-		ui.message(_("Downloading {name}").format(name=model.displayName))
-		def work():
-			path = os.path.join(folder, name)
-			partial = path + ".part"
-			try:
-				os.makedirs(folder, exist_ok=True)
-				request = Request(url, headers={"User-Agent": "addonStoreMirror"})
-				with urlopen(request, timeout=60) as response, open(partial, "wb") as out:
-					while chunk := response.read(256 * 1024):
-						out.write(chunk)
-				os.replace(partial, path)
-				# Translators: Spoken when an F2 download finished.
-				message = _("Downloaded {name}").format(name=name)
-			except Exception:
-				try:
-					os.remove(partial)
-				except OSError:
-					pass
-				# Translators: Spoken when an F2 download failed.
-				message = _("Could not download {name}").format(name=name)
-			wx.CallAfter(ui.message, message)
-		threading.Thread(target=work, name="serrebiStoreDownload", daemon=True).start()
+		downloadFile(getattr(model, "URL", ""), downloadName(model))
 
 	# ---- wiring -----------------------------------------------------------
 

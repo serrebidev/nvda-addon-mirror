@@ -44,19 +44,28 @@ class ReleaseListingTests(unittest.TestCase):
             release("v2.0", "tool-2.0.nvda-addon", "Two."),
             release("v1.0", "tool-1.0.nvda-addon", "One."),
             release("v1.5b", "tool-1.5.nvda-addon", "Beta.", prerelease=True),
+            dict(release("v0.9", "tool-0.9.nvda-addon", "Old."),
+                 assets=[{"name": "tool-0.9.nvda-addon",
+                          "browser_download_url": "https://github.com/o/r/releases/download/v0.9/tool-0.9.nvda-addon"}]),
             {"tag_name": "draft", "draft": True, "assets": [{"name": "tool-3.0.nvda-addon"}]},
         ])
         stable = next(c for c in candidates if c["channel"] == "stable")
         self.assertEqual(
             [(r["version"], r["channel"], r["changelog"]) for r in stable["history"]],
-            [("2.0", "stable", "Two."), ("1.5", "beta", "Beta."), ("1.0", "stable", "One.")],
+            [("2.0", "stable", "Two."), ("1.5", "beta", "Beta."), ("1.0", "stable", "One."),
+             ("0.9", "stable", "Old.")],
         )
+        self.assertEqual(stable["history"][-1]["url"],
+                         "https://github.com/o/r/releases/download/v0.9/tool-0.9.nvda-addon")
 
     def test_a_cached_candidate_without_history_is_relisted_once(self):
         candidate = {"release_tag": "v1", "first_published_at": None, "highest_asset": True}
         self.assertTrue(mirror._needs_release_history({"candidates": [candidate]}))
         candidate["history"] = []
         self.assertFalse(mirror._needs_release_history({"candidates": [candidate]}))
+        # Cached before download links were recorded: relisted once more.
+        candidate["history"] = [{"version": "1.0", "changelog": ""}]
+        self.assertTrue(mirror._needs_release_history({"candidates": [candidate]}))
 
 
 class WriteTests(unittest.TestCase):

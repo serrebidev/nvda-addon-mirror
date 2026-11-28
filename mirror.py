@@ -321,7 +321,7 @@ DEFAULT_SITE_BASE_URL = "https://nvda.serrebiradio.com"
 #: Fallback helper add-on version for the site's home page, used only when
 #: the latest Forgejo release cannot be looked up at build time (see
 #: latest_helper_version). The tagged Forgejo release carries the asset.
-HELPER_VERSION = "1.11.0"
+HELPER_VERSION = "1.12.0"
 HELPER_RELEASES_URL = (
     "https://git.serrebiradio.com/serrebi/nvda-addon-mirror/releases"
 )
@@ -2609,12 +2609,16 @@ OFFICIAL_HISTORY_URL = (
 OFFICIAL_HISTORY_MAX_BYTES = 64 * 1024 * 1024
 
 
-def history_record(version, channel, date_ms, changelog):
+def history_record(version, channel, date_ms, changelog, url=""):
+    url = url.strip() if isinstance(url, str) else ""
     return {
         "version": str(version or "").strip(),
         "channel": channel or "stable",
         "date": int(date_ms or 0),
         "changelog": clean_text(changelog or "")[:HISTORY_NOTE_LIMIT],
+        # The version's own file, for the helper's Download button. Fetched
+        # only when a user asks for it, never by the build.
+        "url": url if url.startswith("https://") else "",
     }
 
 
@@ -2640,9 +2644,11 @@ def merge_history(*sources):
             if kept is None:
                 merged[key] = history_record(
                     record["version"], record.get("channel"),
-                    record.get("date"), record.get("changelog"),
+                    record.get("date"), record.get("changelog"), record.get("url"),
                 )
                 continue
+            if not kept["url"] and record.get("url"):
+                kept["url"] = history_record("", "", 0, "", record["url"])["url"]
             if not kept["changelog"] and record.get("changelog"):
                 kept["changelog"] = clean_text(record["changelog"])[:HISTORY_NOTE_LIMIT]
             if not kept["date"] and record.get("date"):
@@ -2680,6 +2686,7 @@ def _release_histories(releases):
                     version, channel,
                     parse_iso8601_to_ms(release.get("published_at") or release.get("publishedAt")),
                     release.get("body") or release.get("description"),
+                    asset.get("browser_download_url") or asset.get("downloadUrl"),
                 )
             )
     return {family: merge_history(records)[:HISTORY_RELEASES_CACHED]
@@ -2734,7 +2741,7 @@ def official_history(state, now=None):
                     continue
                 histories.setdefault(addon_id.casefold(), []).append(history_record(
                     data.get("addonVersionName"), data.get("channel"), submitted,
-                    data.get("changelog"),
+                    data.get("changelog"), data.get("URL"),
                 ))
     except (tarfile.TarError, OSError, EOFError) as exc:
         log(f"official version history archive unreadable: {exc}")
@@ -2761,7 +2768,7 @@ def write_histories(out_dir, published, release_histories, now=None, official=Tr
     for obj in published:
         current.setdefault(obj["addonId"].casefold(), []).append(history_record(
             obj.get("addonVersionName"), obj.get("channel"),
-            obj.get("submissionTime"), obj.get("changelog"),
+            obj.get("submissionTime"), obj.get("changelog"), obj.get("URL"),
         ))
     written = set()
     for addon_id, records in current.items():
@@ -2834,8 +2841,10 @@ def _needs_release_history(state):
         and ("first_published_at" not in candidate
              or "highest_asset" not in candidate
              # Picked before version histories (2026-11-28): one full
-             # listing gives the history file every earlier release.
-             or "history" not in candidate)
+             # listing gives the history file every earlier release, and
+             # (since helper 1.12.0) each release's download link.
+             or "history" not in candidate
+             or any("url" not in record for record in candidate["history"]))
         for candidate in (state.get("candidates") or [])
     )
 

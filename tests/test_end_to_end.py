@@ -216,7 +216,7 @@ class Scenario:
             "VisionAssistant/2026.5.1.json": {
                 "addonId": "VisionAssistant", "addonVersionName": "2026.5.1",
                 "channel": "stable", "submissionTime": "1700000000000",
-                "changelog": "Older notes.",
+                "changelog": "Older notes.", "URL": "https://host.invalid/VisionAssistant-2026.5.1.nvda-addon",
             },
         }))
         # The owner pins their own Forgejo add-on: the pin replaces the
@@ -468,6 +468,8 @@ class EndToEndTests(unittest.TestCase):
             [(r["version"], r["changelog"]) for r in history if r["channel"] == "stable"],
             [("2026.10.22", ""), ("2026.5.1", "Older notes.")],
         )
+        self.assertEqual([r["url"] for r in history if r["channel"] == "stable"],
+                         [self.s.vision, "https://host.invalid/VisionAssistant-2026.5.1.nvda-addon"])
         # Already in the build that first downloaded the release and learned
         # its real ID from the bundle.
         for text in (self.first_owner_history, self.third.text("history", "owneraddon.json")):

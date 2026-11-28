@@ -233,6 +233,8 @@ before installing.
   you select. The installed version and the one the Store offers are marked.
   The list comes from the mirror's `history/{addonid}.json` (see "Version
   history" below), so it needs no GitHub access and works for every source.
+  "Download this version" saves the selected version's file to the download
+  folder (Downloads unless set in "Add-on list keys"), without installing it.
 - **Documentation before installing.** "Documentation" in the actions menu
   shows the README of the add-on's source repository (GitHub, Codeberg or
   git.serrebiradio.com) in a browseable window. It reads the raw file, so it
@@ -295,7 +297,8 @@ in-page filter. The same data is available as JSON at `rejected.json`.
 
 Each published add-on also gets `history/{addonid}.json` (the ID in lower
 case): its versions, newest first, each with `version`, `channel`, `date`
-(milliseconds, 0 when unknown) and `changelog`. The helper's "Previous
+(milliseconds, 0 when unknown), `changelog` and `url` (that version's file,
+empty when unknown). The helper's "Previous
 versions" dialog reads it. Three sources fill it:
 
 - NV Access's [addon-datastore](https://github.com/nvaccess/addon-datastore)

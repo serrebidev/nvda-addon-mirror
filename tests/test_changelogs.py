@@ -27,21 +27,25 @@ class ChangelogTests(unittest.TestCase):
         self.addCleanup(self.securePatch.stop)
 
     def test_previous_versions_mark_installed_and_offered_versions(self):
-        model = Model(addonVersionName="2.0", changelog="Native notes.",
+        model = Model(addonVersionName="2.0", changelog="Native notes.", URL="https://h/2.0.nvda-addon",
                       _addonHandlerModel=Model(version="1.0"))
         rows = changelogs.historyRows(model, [
             {"version": "2.0", "channel": "stable", "date": 1, "changelog": ""},
-            {"version": "1.5", "channel": "beta", "date": 0, "changelog": "Beta notes."},
-            {"version": "1.0", "channel": "stable", "date": 1700000000000, "changelog": "Old."},
+            {"version": "1.5", "channel": "beta", "date": 0, "changelog": "Beta notes.", "url": "http://h/x"},
+            {"version": "1.0", "channel": "stable", "date": 1700000000000, "changelog": "Old.",
+             "url": "https://h/1.0.nvda-addon"},
         ])
-        self.assertEqual(rows[0], ("2.0, this version", "Native notes."))
-        self.assertEqual(rows[1], ("1.5, beta", "Beta notes."))
+        # The offered version downloads the store's own file; plain http is never offered.
+        self.assertEqual(rows[0], ("2.0, this version", "Native notes.", "2.0", "https://h/2.0.nvda-addon"))
+        self.assertEqual(rows[1], ("1.5, beta", "Beta notes.", "1.5", ""))
         self.assertTrue(rows[2][0].startswith("1.0, ") and rows[2][0].endswith(", installed"))
+        self.assertEqual(rows[2][3], "https://h/1.0.nvda-addon")
 
     def test_previous_versions_always_list_the_offered_version(self):
         model = Model(addonVersionName="3.0", changelog=None, channel=Model(value="stable"))
         self.assertEqual(changelogs.historyRows(model, []),
-                         [("3.0, this version", "No release notes were published for this version.")])
+                         [("3.0, this version", "No release notes were published for this version.",
+                           "3.0", "")])
 
     def test_readme_addresses_come_from_the_source_repository(self):
         urls = changelogs.readmeURLs(Model(sourceURL="https://github.com/ragb/virtualReview.git",

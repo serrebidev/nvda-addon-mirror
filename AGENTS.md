@@ -153,7 +153,8 @@ The archive comes from codeload (no API quota) at most once per
 `DOWNLOAD_RECHECK_SECONDS`, with its ETag in `public/historyState.json`.
 Release history rides on the owner listings already fetched; a candidate
 without `history` forces one full listing, once, like `highest_asset`.
-Never fetch bundles or extra API pages for history.
+Never fetch bundles or extra API pages for history. Each record's `url` is
+only ever downloaded by a user pressing the helper's Download button.
 
 ## Two add-ons, one manifest name
 
