@@ -124,6 +124,7 @@ def _snapshot(dialog: Any) -> dict:
 		"sources": sorted(vm._serrebiSources) if getattr(vm, "_serrebiSources", None) is not None else None,
 		"selected": selected,
 		"dateSort": getattr(vm, "_serrebiDateSort", None),
+		"publicationSort": getattr(vm, "_serrebiFirstPublishedSort", None),
 	}
 
 
@@ -297,6 +298,14 @@ def enable(plugin: Any, settingsPanel: Any) -> None:
 						vm._serrebiDateSort = dateSort
 						if dateSort is not None:
 							dialog.columnFilterCtrl.SetSelection(len(sortFields) * 2 + int(dateSort))
+				if "publicationSort" in state and sortFields:
+					publicationSort = state["publicationSort"]
+					publicationSort = publicationSort if type(publicationSort) is bool else None
+					if dialog.columnFilterCtrl.GetCount() >= len(sortFields) * 2 + 4:
+						vm._serrebiFirstPublishedSort = publicationSort
+						if publicationSort is not None:
+							vm._serrebiDateSort = None
+							dialog.columnFilterCtrl.SetSelection(len(sortFields) * 2 + 2 + int(publicationSort))
 				dialog._setListLabels()
 			if _getSetting("rememberPosition"):
 				positionState = storeState.get("tabs", {}).get(tab, {})

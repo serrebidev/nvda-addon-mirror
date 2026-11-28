@@ -38,7 +38,8 @@ class StoreCustomizationTests(unittest.TestCase):
         for field in fields:
             label = labelsByName.get(field.name, field.name)
             labels.extend([label + " ascending", label + " descending"])
-        labels.extend(["Last updated ascending", "Last updated descending"])
+        labels.extend(["Last updated ascending", "Last updated descending",
+                       "First published ascending", "First published descending"])
         vm = types.SimpleNamespace(
             sortableFields=fields,
             presentedFields=[field for field in fields if field.name != "searchRank"],
@@ -56,7 +57,8 @@ class StoreCustomizationTests(unittest.TestCase):
         fields = [*self.NATIVE_FIELDS, "description", "futureField"]
         expected = {_key for field in fields if field != "publicationDate"
                     for _key in (field + ":asc", field + ":desc")}
-        expected.update({"lastUpdated:asc", "lastUpdated:desc"})
+        expected.update({"lastUpdated:asc", "lastUpdated:desc",
+                         "firstPublished:asc", "firstPublished:desc"})
         self.assertEqual(expected, {key for key, _label, _logical in entries})
         self.assertEqual(["lastUpdated:desc", "description:asc"], [key for key, _label, _logical in entries[:2]])
         self.assertEqual(
@@ -65,9 +67,12 @@ class StoreCustomizationTests(unittest.TestCase):
                 "searchRank:desc": ("Relevance descending", 1),
                 "lastUpdated:asc": ("Last updated ascending", len(fields) * 2),
                 "lastUpdated:desc": ("Last updated descending", len(fields) * 2 + 1),
+                "firstPublished:asc": ("First published ascending", len(fields) * 2 + 2),
+                "firstPublished:desc": ("First published descending", len(fields) * 2 + 3),
             },
             {key: (label, logical) for key, label, logical in entries if key in {
                 "searchRank:asc", "searchRank:desc", "lastUpdated:asc", "lastUpdated:desc",
+                "firstPublished:asc", "firstPublished:desc",
             }},
         )
 
@@ -75,6 +80,17 @@ class StoreCustomizationTests(unittest.TestCase):
         self.assertEqual("description:desc", self.module.activeSort(self._vm("description", True)))
         self.assertEqual("lastUpdated:asc", self.module.activeSort(self._vm(date=False)))
         self.assertEqual("lastUpdated:desc", self.module.activeSort(self._vm(date=True)))
+
+    def test_first_published_sort_is_distinct_from_last_updated(self):
+        vm = self._vm(date=True)
+        vm._serrebiFirstPublishedSort = False
+        self.assertEqual("firstPublished:asc", self.module.activeSort(vm))
+        vm._serrebiFirstPublishedSort = True
+        self.assertEqual("firstPublished:desc", self.module.activeSort(vm))
+        # A saved firstPublished preference is kept as itself, not aliased.
+        self.config.conf["serrebiStore"]["sortOrder"] = ["firstPublished:desc"]
+        entries = self.module.sortEntries(self._vm())
+        self.assertEqual("firstPublished:desc", entries[0][0])
 
     def test_previous_publication_preferences_map_to_one_last_updated_pair(self):
         self.config.conf["serrebiStore"].update({

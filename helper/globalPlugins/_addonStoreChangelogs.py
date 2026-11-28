@@ -341,6 +341,7 @@ class ChangelogFeature:
 		original = cls._getFilteredSortedIds
 		def filtered(vm):
 			dateSort = getattr(vm, "_serrebiDateSort", None)
+			firstSort = getattr(vm, "_serrebiFirstPublishedSort", None)
 			publication = getattr(getattr(vm, "_sortByModelField", None), "name", None) == "publicationDate"
 			# Native ordering remains authoritative for membership, filters,
 			# relevance and every known value.  Stable partitioning only moves
@@ -349,7 +350,7 @@ class ChangelogFeature:
 			# A native background refresh can replace the map during sorting.
 			addons = vm._addons
 			items = [addons[addonId] for addonId in nativeOrder if addonId in addons]
-			if dateSort is None and not publication:
+			if dateSort is None and firstSort is None and not publication:
 				field = vm._sortByModelField
 				if getattr(field, "name", None) == "searchRank":
 					return [item.Id for item in items]
@@ -358,6 +359,15 @@ class ChangelogFeature:
 				for item in items:
 					(unknown if _unknownSortText(vm._getAddonFieldText(item, field)) else known).append(item.Id)
 				return known + unknown
+			if firstSort is not None:
+				# First published uses only the proven first-publication time;
+				# add-ons without one stay last in both directions.
+				return [
+					item.Id
+					for item in sorted(items, key=lambda item: publicationSortKey(
+						item.model, firstSort, item.Id,
+					))
+				]
 			# submissionTime is NVDA's current-version catalog timestamp.  It is
 			# shown as Last updated without claiming it is a source-code commit.
 			# The former publication field and the persisted custom date sort now
@@ -372,6 +382,7 @@ class ChangelogFeature:
 		originalSetSort = cls.setSortField
 		def setSortField(vm, *args, **kwargs):
 			vm._serrebiDateSort = None
+			vm._serrebiFirstPublishedSort = None
 			return originalSetSort(vm, *args, **kwargs)
 		self.plugin._rememberPatch(cls, "setSortField", setSortField)
 		def getChoices(vm):
@@ -380,6 +391,10 @@ class ChangelogFeature:
 			result.append(_("Last updated (ascending)"))
 			# Translators: An Add-on Store sort option using the native current-version timestamp.
 			result.append(_("Last updated (descending)"))
+			# Translators: An Add-on Store sort option using the proven first-publication date.
+			result.append(_("First published (ascending)"))
+			# Translators: An Add-on Store sort option using the proven first-publication date.
+			result.append(_("First published (descending)"))
 			return result
 		self.plugin._rememberPatch(cls, "_columnSortChoices", property(getChoices))
 		self._patchDateDetails(importlib, modelModule)
@@ -447,7 +462,7 @@ class ChangelogFeature:
 		self.plugin._rememberPatch(cls, "_updatedListItem", updated)
 
 	def _patchSortControl(self, importlib):
-		"""Dispatch the two appended sort choices without adding a fake enum."""
+		"""Dispatch the four appended sort choices without adding a fake enum."""
 		try:
 			dialogModule = importlib.import_module("gui.addonStoreGui.controls.storeDialog")
 		except ImportError as e:
@@ -460,12 +475,18 @@ class ChangelogFeature:
 			vm = dialog._storeVM.listVM
 			choiceCount = len(vm._columnSortChoices)
 			selection = event.GetSelection()
-			if selection < choiceCount - 2:
+			if selection < choiceCount - 4:
 				return original(dialog, event)
 			oldOrder = vm._addonsFilteredOrdered
 			# The native choice count differs by NVDA version (for example Rank is
 			# absent on older versions), so the appended choices cannot use parity.
-			vm._serrebiDateSort = selection == choiceCount - 1
+			# Appended order: Last updated asc/desc, then First published asc/desc.
+			if selection < choiceCount - 2:
+				vm._serrebiDateSort = selection == choiceCount - 3
+				vm._serrebiFirstPublishedSort = None
+			else:
+				vm._serrebiFirstPublishedSort = selection == choiceCount - 1
+				vm._serrebiDateSort = None
 			vm._updateAddonListing()
 			saveBrowsing = getattr(dialog, "_serrebiSaveBrowsing", None)
 			if saveBrowsing is not None:

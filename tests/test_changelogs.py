@@ -187,6 +187,15 @@ class ChangelogTests(unittest.TestCase):
                 dialog.onColumnFilterChange(types.SimpleNamespace(GetSelection=lambda: firstAdded + 1))
                 self.assertTrue(vm._serrebiDateSort)
                 self.assertEqual(["new", "publicationUnknown", "old", "updatedUnknown"], vm._addonsFilteredOrdered)
+                # First published sorts by the proven first-publication time,
+                # unknown dates last, and clears the Last updated sort.
+                dialog.onColumnFilterChange(types.SimpleNamespace(GetSelection=lambda: firstAdded + 2))
+                self.assertFalse(vm._serrebiFirstPublishedSort)
+                self.assertIsNone(vm._serrebiDateSort)
+                self.assertEqual(["old", "new", "updatedUnknown", "publicationUnknown"], vm._addonsFilteredOrdered)
+                dialog.onColumnFilterChange(types.SimpleNamespace(GetSelection=lambda: firstAdded + 3))
+                self.assertTrue(vm._serrebiFirstPublishedSort)
+                self.assertEqual(["updatedUnknown", "new", "old", "publicationUnknown"], vm._addonsFilteredOrdered)
                 # A source filter can narrow results without reintroducing native order.
                 vm.allowed = ["old", "updatedUnknown"]
                 dialog.onColumnFilterChange(types.SimpleNamespace(GetSelection=lambda: firstAdded))

@@ -61,8 +61,13 @@ def _setSort(vm, key, update=False):
 	if key not in [entry[0] for entry in sortEntries(vm)]:
 		return False
 	fieldName, direction = key.split(":")
-	if fieldName == "lastUpdated":
-		vm._serrebiDateSort = direction == "desc"
+	if fieldName in ("lastUpdated", "firstPublished"):
+		if fieldName == "lastUpdated":
+			vm._serrebiDateSort = direction == "desc"
+			vm._serrebiFirstPublishedSort = None
+		else:
+			vm._serrebiFirstPublishedSort = direction == "desc"
+			vm._serrebiDateSort = None
 		if update:
 			vm._updateAddonListing()
 			import core
@@ -182,11 +187,18 @@ def sortEntries(vm):
 		logical = len(fields) * 2 + int(reverse)
 		if logical < len(labels):
 			entries.append((_sortKey("lastUpdated", reverse), labels[logical], logical))
+	for reverse in (False, True):
+		logical = len(fields) * 2 + 2 + int(reverse)
+		if logical < len(labels):
+			entries.append((_sortKey("firstPublished", reverse), labels[logical], logical))
 	byKey = {entry[0]: entry for entry in entries}
 	return [byKey[key] for key in orderedKeys(_setting("sortOrder", []), list(byKey))]
 
 
 def activeSort(vm):
+	first = getattr(vm, "_serrebiFirstPublishedSort", None)
+	if type(first) is bool:
+		return _sortKey("firstPublished", first)
 	date = getattr(vm, "_serrebiDateSort", None)
 	return _sortKey("lastUpdated", date) if type(date) is bool else _sortKey(
 		vm._sortByModelField.name, bool(vm._reverseSort),
@@ -201,7 +213,12 @@ def contextualLayout(layout, vm):
 	byName = {field.name: field for field in fields}
 	name = byName.get("displayName")
 	active = activeSort(vm).split(":", 1)[0]
-	field = byName.get("publicationDate", "lastUpdated") if active == "lastUpdated" else byName.get(active)
+	if active == "lastUpdated":
+		field = byName.get("publicationDate", "lastUpdated")
+	elif active == "firstPublished":
+		field = "firstPublished"
+	else:
+		field = byName.get(active)
 	first = [item for item in (name, field) if item is not None]
 	result = []
 	seen = set()
@@ -394,6 +411,9 @@ class CustomizationFeature:
 			column=field.displayString, direction=_("descending") if reverse else _("ascending"),
 		)) for field in fields for reverse in (False, True)]
 		entries += [(_sortKey("lastUpdated", reverse), _("Last updated ({direction})").format(
+			direction=_("descending") if reverse else _("ascending"),
+		)) for reverse in (False, True)]
+		entries += [(_sortKey("firstPublished", reverse), _("First published ({direction})").format(
 			direction=_("descending") if reverse else _("ascending"),
 		)) for reverse in (False, True)]
 		return entries
@@ -761,7 +781,7 @@ class CustomizationFeature:
 				return originalColumnClick(control, event)
 			index = event.GetColumn()
 			fields = getattr(control, "_serrebiColumnMap", [])
-			if not 0 <= index < len(fields) or fields[index] in ("source", "firstPublished", "disabled"):
+			if not 0 <= index < len(fields) or fields[index] in ("source", "disabled"):
 				return
 			field = fields[index]
 			name = field if isinstance(field, str) else field.name
