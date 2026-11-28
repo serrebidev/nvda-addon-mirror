@@ -6667,8 +6667,6 @@ def main():
     before_dedupe = list(todo)
     todo = dedupe(todo)
     carry_first_publication(before_dedupe, todo)
-    # Release notes belong to the add-on, whichever row won dedupe.
-    release_histories = collect_release_histories(before_dedupe)
     duplicate_rejections = dedupe_rejections(before_dedupe, todo)
     if duplicate_rejections:
         rejected.extend(duplicate_rejections)
@@ -6964,7 +6962,12 @@ def main():
         back_compat_by_ver,
         site_base_url=args.site_base_url,
     )
-    log(f"Version histories: {write_histories(args.out, output, release_histories, official='official' in sources)} add-ons")
+    # Release notes belong to the add-on, whichever row won dedupe. Read
+    # now, not at dedupe: a release first downloaded in this build only got
+    # its manifest ID in step 4b, and these are the same row objects.
+    release_histories = collect_release_histories(before_dedupe)
+    count = write_histories(args.out, output, release_histories, official="official" in sources)
+    log(f"Version histories: {count} add-ons")
 
     # Persist the hash cache so the next run only re-downloads changed add-ons.
     os.makedirs(args.out, exist_ok=True)

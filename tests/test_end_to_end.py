@@ -434,6 +434,7 @@ class EndToEndTests(unittest.TestCase):
         cls.first_hash = cls.first.text("cacheHash.json")
         # Every build writes the same directory: keep what the first one said.
         cls.first_rows = cls.first.rows()
+        cls.first_owner_history = cls.first.text("history", "owneraddon.json")
         cls.second = run_build(cls.scenario, cls.directory.name, T0 + HOUR)
         cls.second_hash = cls.second.text("cacheHash.json")
         cls.second_rows = cls.second.rows()
@@ -453,8 +454,11 @@ class EndToEndTests(unittest.TestCase):
             [(r["version"], r["changelog"]) for r in history if r["channel"] == "stable"],
             [("2026.10.22", ""), ("2026.5.1", "Older notes.")],
         )
-        owner = json.loads(self.third.text("history", "owneraddon.json"))
-        self.assertIn(("0.9", "First release."), [(r["version"], r["changelog"]) for r in owner])
+        # Already in the build that first downloaded the release and learned
+        # its real ID from the bundle.
+        for text in (self.first_owner_history, self.third.text("history", "owneraddon.json")):
+            owner = json.loads(text)
+            self.assertIn(("0.9", "First release."), [(r["version"], r["changelog"]) for r in owner])
 
     def test_the_official_archive_is_fetched_once_a_day(self):
         url = mirror.OFFICIAL_HISTORY_URL
