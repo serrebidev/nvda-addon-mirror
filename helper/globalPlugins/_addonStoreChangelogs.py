@@ -384,14 +384,15 @@ class ChangelogFeature:
 		originalUpdated = getattr(cls, "_updatedListItem", None)
 		if originalUpdated is None:
 			return
-		def updated(view, detailsVM):
+		# NVDA's extensionPoints call this by keyword: keep NVDA's parameter name.
+		def updated(view, addonDetailsVM):
 			# Opening Available queues the same item to the pane four or five
 			# times (selection, list reset, load end). Each rebuild of the rich
 			# text costs real time on NVDA's main thread; skip unchanged ones.
 			state = _paintedState(view)
 			if state is not None and state == getattr(view, "_serrebiPainted", None):
 				return
-			return originalUpdated(view, detailsVM)
+			return originalUpdated(view, addonDetailsVM)
 		self.plugin._rememberPatch(cls, "_updatedListItem", updated)
 
 	def _patchSortControl(self, importlib):

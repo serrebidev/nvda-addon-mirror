@@ -350,7 +350,7 @@ class DateSemanticsTests(unittest.TestCase):
             def _refresh(self):
                 self.builds += 1
 
-            def _updatedListItem(self, detailsVM):
+            def _updatedListItem(self, addonDetailsVM):
                 self._refresh()
 
         modules = {
@@ -379,21 +379,21 @@ class DateSemanticsTests(unittest.TestCase):
         item = Item(StoreModel(), "available")
         view._detailsVM = types.SimpleNamespace(listItem=item, _listVM=listVM)
         for _ in range(4):
-            view._updatedListItem(view._detailsVM)
+            view._updatedListItem(addonDetailsVM=view._detailsVM)
         self.assertEqual(1, view.builds)
         item.status = "installed"
-        view._updatedListItem(view._detailsVM)
+        view._updatedListItem(addonDetailsVM=view._detailsVM)
         selected[0] = 2
-        view._updatedListItem(view._detailsVM)
+        view._updatedListItem(addonDetailsVM=view._detailsVM)
         listVM._isLoading = True
-        view._updatedListItem(view._detailsVM)
+        view._updatedListItem(addonDetailsVM=view._detailsVM)
         view._detailsVM.listItem = Item(item.model, "installed")
-        view._updatedListItem(view._detailsVM)
+        view._updatedListItem(addonDetailsVM=view._detailsVM)
         self.assertEqual(5, view.builds)
         # A view that cannot say what it shows is always rebuilt.
         del view.Parent
-        view._updatedListItem(view._detailsVM)
-        view._updatedListItem(view._detailsVM)
+        view._updatedListItem(addonDetailsVM=view._detailsVM)
+        view._updatedListItem(addonDetailsVM=view._detailsVM)
         self.assertEqual(7, view.builds)
 
 if __name__ == "__main__":
