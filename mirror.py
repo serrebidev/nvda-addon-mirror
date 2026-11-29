@@ -5046,17 +5046,27 @@ def dedupe(entries):
         by_key.setdefault(key, []).append(e)
 
     result = []
-    for group in by_key.values():
+    for (addon_id, channel), group in by_key.items():
         # The owner moved to Forgejo: a GitHub copy of one of their add-ons
         # never wins, whatever version it claims.
         if any(e["source"] == "forgejo_owner" for e in group):
             group = [e for e in group if e["source"] != "github_owner"]
+        # These old Russian copies use YYMMDD build numbers. Prefer the
+        # current Japanese stable release without rewriting either version.
+        old_jp_build = {"kgsbraille": "241111", "nvdajp_jtalk": "210216n"}.get(addon_id)
+        has_jp_stable = old_jp_build is not None and channel == "stable" and any(
+            e["source"] == "github_owner"
+            and e.get("source_url") == "https://github.com/nvdajp/nvdajp"
+            and e["download_url"]
+            for e in group
+        )
         winner = max(
             group,
             key=lambda e: (
                 1 if e["download_url"] else 0,
                 # A pin is a deliberate choice of file; nothing outranks it.
                 1 if e["source"] == "pinned" else 0,
+                not (has_jp_stable and e["source"] == "ru" and e.get("version") == old_jp_build),
                 # Newest release next (2026-11-10): an author's GitHub release
                 # beat a stale store copy 76 times. Every non-store file now
                 # carries its own VirusTotal result (virustotal_scans).

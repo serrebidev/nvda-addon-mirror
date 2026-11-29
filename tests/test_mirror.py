@@ -623,6 +623,22 @@ class PinnedForkPolicyTests(unittest.TestCase):
 
 
 class DedupeTests(unittest.TestCase):
+    def test_nvdajp_stable_replaces_older_date_numbered_copies(self):
+        for name, old_version in (("kgsbraille", "241111"), ("nvdajp_jtalk", "210216n")):
+            with self.subTest(addon=name):
+                old = {
+                    "name": name, "channel": "stable", "source": "ru",
+                    "version": old_version, "download_url": "https://nvda.ru/old.nvda-addon",
+                }
+                upstream = dict(
+                    old, source="github_owner", version="2026.3.1jp",
+                    source_url="https://github.com/nvdajp/nvdajp",
+                    download_url="https://github.com/nvdajp/nvdajp/releases/download/current/addon.nvda-addon",
+                )
+                beta = dict(upstream, channel="beta", version="261128m")
+                self.assertEqual([upstream, beta], mirror.dedupe([old, upstream, beta]))
+                self.assertEqual([old, beta], mirror.dedupe([old, beta]))
+
     def test_pinned_release_wins_over_stale_bestmidi_metadata(self):
         shared = {
             "name": "pantheraspeech",
