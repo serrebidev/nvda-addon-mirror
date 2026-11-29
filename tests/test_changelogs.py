@@ -85,6 +85,20 @@ class ChangelogTests(unittest.TestCase):
             self.assertIsNone(changelogs.publicationTime(Model(_serrebiOriginalPublicationTime=value)))
             self.assertIsNone(changelogs.updatedTime(Model(submissionTime=value)))
 
+    def test_recent_update_ages_preserve_exact_dates_on_request(self):
+        now = 1800000000
+        with mock.patch.object(changelogs, "time", return_value=now):
+            for age, label in ((0, "Just now"), (60, "1 minute ago"),
+                               (8 * 3600, "8 hours ago"), (2 * 86400, "2 days ago")):
+                stamp = (now - age) * 1000
+                self.assertEqual(label, changelogs.formattedUpdate(stamp))
+                self.assertIn(changelogs._formattedDate(stamp),
+                              changelogs.formattedUpdate(stamp, exact=True))
+            for age in (-60, 7 * 86400):
+                stamp = (now - age) * 1000
+                self.assertEqual(changelogs._formattedDate(stamp), changelogs.formattedUpdate(stamp))
+            self.assertIsNone(changelogs.formattedUpdate(None))
+
     def test_date_sorting_keeps_unknown_last_and_separates_publication_from_updates(self):
         old = Model(displayName="Old", addonId="old", submissionTime=30,
                     _serrebiOriginalPublicationTime=10)

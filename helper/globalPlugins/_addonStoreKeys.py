@@ -158,11 +158,6 @@ def _version(numbers):
 		return ".".join(str(part) for part in numbers)
 
 
-def _date(value):
-	from ._addonStoreChangelogs import _formattedDate
-	return _formattedDate(value) or ""
-
-
 def details(dialog):
 	"""The ten detail keys' (label, value) pairs, then Other Details."""
 	store = dialog._storeVM
@@ -182,7 +177,7 @@ def details(dialog):
 	installDate = getattr(model, "installDate", None) or getattr(installed, "installDate", None)
 	if hasattr(installDate, "strftime"):
 		installDate = installDate.strftime("%x")
-	from ._addonStoreChangelogs import updatedTime
+	from ._addonStoreChangelogs import formattedUpdate, updatedTime
 	status = getattr(item, "status", None)
 	other = getattr(getattr(dialog, "addonDetailsView", None), "otherDetailsTextCtrl", None)
 	return [
@@ -192,7 +187,7 @@ def details(dialog):
 		version,
 		(_("Channel"), getattr(model.channel, "displayString", "")),
 		(_("Author"), author) if author else (_("Publisher"), getattr(model, "publisher", "")),
-		(_("Last updated"), _date(updatedTime(model))),
+		(_("Last updated"), formattedUpdate(updatedTime(model), exact=True) or ""),
 		(_("Install date"), installDate if isinstance(installDate, str) else ""),
 		(_("Minimum NVDA version"), _version(getattr(model, "minimumNVDAVersion", None))),
 		(_("Last tested NVDA version"), _version(getattr(model, "lastTestedNVDAVersion", None))),

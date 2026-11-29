@@ -9,6 +9,7 @@ from datetime import datetime
 import json
 import math
 import threading
+from time import time
 import weakref
 from urllib.error import HTTPError
 from urllib.parse import quote, urlsplit
@@ -239,6 +240,28 @@ def _formattedDate(value):
 		return None
 
 
+def formattedUpdate(value, *, exact=False):
+	date = _formattedDate(value)
+	if date is None:
+		return None
+	age = time() - value / 1000
+	if not 0 <= age < 7 * 86400:
+		return date
+	if age < 60:
+		label = _("Just now")
+	else:
+		for seconds, singular, plural in (
+			(86400, _("{count} day ago"), _("{count} days ago")),
+			(3600, _("{count} hour ago"), _("{count} hours ago")),
+			(60, _("{count} minute ago"), _("{count} minutes ago")),
+		):
+			if age >= seconds:
+				count = int(age // seconds)
+				label = (singular if count == 1 else plural).format(count=count)
+				break
+	return _("{age} ({date})").format(age=label, date=date) if exact else label
+
+
 def _unknownSortText(value):
 	"""Identify textual absence without treating legitimate numeric zero as missing."""
 	if value is None:
@@ -335,7 +358,7 @@ class ChangelogFeature:
 		originalFieldText = cls._getAddonFieldText
 		def fieldText(vm, item, field):
 			if getattr(field, "name", None) == "publicationDate":
-				return _formattedDate(updatedTime(item.model)) or _("Unknown")
+				return formattedUpdate(updatedTime(item.model)) or _("Unknown")
 			return originalFieldText(vm, item, field)
 		self.plugin._rememberPatch(cls, "_getAddonFieldText", fieldText)
 		original = cls._getFilteredSortedIds
@@ -425,6 +448,7 @@ class ChangelogFeature:
 				if label == nativeLabel:
 					label = _("Last updated:")
 					dateShown = True
+					value = formattedUpdate(updatedTime(details), exact=True) or value
 				return append(label, value)
 			view._appendDetailsLabelValue = correctedAppend
 			try:
@@ -440,7 +464,11 @@ class ChangelogFeature:
 			if not isinstance(details, storeModel):
 				return
 			if not dateShown:
-				append(_("Last updated:"), _formattedDate(updatedTime(details)) or _("Unknown"))
+				append(_("Last updated:"), formattedUpdate(updatedTime(details), exact=True) or _("Unknown"))
+			notes = getattr(details, "changelog", None)
+			if isinstance(notes, str) and notes.strip():
+				preview = notes.strip().splitlines()[0].strip()
+				append(_("Latest change:"), preview if len(preview) <= 240 else preview[:239] + "…")
 			append(_("Date meaning:"), _(
 				"Date supplied by the catalog: release, submission, file modification or repository activity date, "
 				"depending on the source. Some sources fall back to repository creation. "

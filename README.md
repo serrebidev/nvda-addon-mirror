@@ -142,7 +142,7 @@ https://nvda.serrebiradio.com
 Three ways to do this:
 
 1. **Install the helper add-on** — latest build:
-   [Download addonStoreMirror 1.14.2](https://git.serrebiradio.com/serrebi/nvda-addon-mirror/releases/download/v1.14.2/addonStoreMirror-1.14.2.nvda-addon).
+   [Download addonStoreMirror 1.14.3](https://git.serrebiradio.com/serrebi/nvda-addon-mirror/releases/download/v1.14.3/addonStoreMirror-1.14.3.nvda-addon).
    It sets `[addonStore] baseServerURL` to the mirror on startup and restores it
    when disabled — the same mechanism
    [nvdacn/NVDAUpdateMirror](https://github.com/nvdacn/NVDAUpdateMirror) uses.

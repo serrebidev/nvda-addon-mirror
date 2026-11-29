@@ -528,10 +528,9 @@ def enable(plugin: Any, settingsPanel: Any) -> None:
 				stamp = publicationTime(control._addonsListVM.getAddonAtIndex(row).model)
 				return datetime.fromtimestamp(stamp / 1000).strftime("%Y-%m-%d") if stamp else _("Unknown")
 			if field == "lastUpdated":
-				from ._addonStoreChangelogs import updatedTime
-				from datetime import datetime
+				from ._addonStoreChangelogs import formattedUpdate, updatedTime
 				stamp = updatedTime(control._addonsListVM.getAddonAtIndex(row).model)
-				return datetime.fromtimestamp(stamp / 1000).strftime("%Y-%m-%d") if stamp else _("Unknown")
+				return formattedUpdate(stamp) or _("Unknown")
 			if getattr(field, "name", None) == "searchRank":
 				item = control._addonsListVM.getAddonAtIndex(row)
 				return str(item.searchRank(control._addonsListVM._filterString or ""))
