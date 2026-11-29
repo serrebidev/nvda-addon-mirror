@@ -22,6 +22,9 @@ Sources:
   serve the same Spanish-community catalog byte for byte. The mirror monitors
   it for original add-on IDs and drops aliases or add-ons already covered by a
   stronger source.
+- **[NVDA Japan](https://github.com/nvdajp/nvdajp/releases)** — current stable
+  KGS Braille and Japanese Talk releases take precedence over the older
+  date-numbered Russian copies when the Japanese release is available.
 - **Configured GitHub authors** — release assets from the requested author list
   are accepted only when the filename ends in `.nvda-addon` and the downloaded
   ZIP has a valid root `manifest.ini`. Known add-on repositories are checked on
@@ -142,7 +145,7 @@ https://nvda.serrebiradio.com
 Three ways to do this:
 
 1. **Install the helper add-on** — latest build:
-   [Download addonStoreMirror 1.15.1](https://git.serrebiradio.com/serrebi/nvda-addon-mirror/releases/download/v1.15.1/addonStoreMirror-1.15.1.nvda-addon).
+   [Download addonStoreMirror 1.15.2](https://git.serrebiradio.com/serrebi/nvda-addon-mirror/releases/download/v1.15.2/addonStoreMirror-1.15.2.nvda-addon).
    It sets `[addonStore] baseServerURL` to the mirror on startup and restores it
    when disabled — the same mechanism
    [nvdacn/NVDAUpdateMirror](https://github.com/nvdacn/NVDAUpdateMirror) uses.
