@@ -1,6 +1,7 @@
 import builtins
 import importlib.util
 import itertools
+import json
 import os
 import tempfile
 from pathlib import Path
@@ -129,12 +130,34 @@ class HelperSourceSupportTests(unittest.TestCase):
             spec.loader.exec_module(helper)
         return helper
 
+    def test_clean_cached_scan_results_strips_only_null(self):
+        helper = self._loadHelper({})
+        with tempfile.TemporaryDirectory() as cacheDir:
+            files = {
+                "nulled.json": {"addonId": "nulled", "scanResults": None},
+                "scanned.json": {"addonId": "scanned", "scanResults": {"x": 1}},
+                "absent.json": {"addonId": "absent"},
+            }
+            for name, data in files.items():
+                with open(os.path.join(cacheDir, name), "w", encoding="utf-8") as f:
+                    json.dump(data, f)
+            with open(os.path.join(cacheDir, "broken.json"), "w", encoding="utf-8") as f:
+                f.write("{not json")
+
+            self.assertEqual(1, helper._cleanCachedScanResults(cacheDir))
+            for name, data in files.items():
+                with open(os.path.join(cacheDir, name), encoding="utf-8") as f:
+                    expected = {k: v for k, v in data.items() if v is not None}
+                    self.assertEqual(expected, json.load(f))
+            self.assertEqual(0, helper._cleanCachedScanResults(cacheDir))
+
     def test_current_nvda_models_list_column_search_and_restore(self):
         modelModule = types.ModuleType("addonStore.models.addon")
 
         class ModelBase:
             def asdict(self):
-                return {"addonId": "example"}
+                # NVDA serializes an unscanned add-on's scanResults as None.
+                return {"addonId": "example", "scanResults": None}
 
         class Model(ModelBase):
             pass
@@ -244,6 +267,7 @@ class HelperSourceSupportTests(unittest.TestCase):
                 "NV Access Add-on Store",
                 model.asdict()["storeSource"],
             )
+            self.assertNotIn("scanResults", model.asdict())
 
             installed = dataManagerModule._createInstalledStoreModelFromData(
                 {"storeSource": "GitHub author release"},

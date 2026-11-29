@@ -249,6 +249,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			config.conf["serrebiStore"]["storeEnablementInitialized"] = True
 		log.info(f"Set the Add-on store mirror to: {MIRROR_STORE_URL}")
 		self._enableSourceSupport()
+		self._cleanInstalledAddonCache()
 		self._enableStoreEnhancements()
 		self._enableChangelogs()
 		self._enableCustomization()
@@ -330,6 +331,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 					# Preserve provenance in NVDA's per-add-on cache so installed
 					# and update entries can keep displaying their source.
 					data[STORE_SOURCE_KEY] = source
+				_dropNullScanResults(data)
 				return data
 
 			self._rememberPatch(modelBase, "asdict", asdict)
@@ -418,6 +420,22 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			log.exception("Failed to add source information to the Add-on Store")
 		else:
 			log.info("Added source information to the Add-on Store")
+
+	def _cleanInstalledAddonCache(self):
+		"""Remove null scan results that older helper builds left in NVDA's cache."""
+		try:
+			from addonStore import dataManager
+			from NVDAState import shouldWriteToDisk
+		except ImportError:
+			return
+		try:
+			cacheDir = getattr(dataManager.addonDataManager, "_installedAddonDataCacheDir", None)
+			if cacheDir and shouldWriteToDisk():
+				cleaned = _cleanCachedScanResults(cacheDir)
+				if cleaned:
+					log.info(f"Removed null scan results from {cleaned} cached add-on files")
+		except Exception:
+			log.exception("Failed to clean the installed add-on cache")
 
 	def _restoreSourceSupport(self):
 		# Compare through the owner's own __dict__ so classmethod wrappers
@@ -1569,6 +1587,44 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 def _getModelSource(model):
 	source = getattr(model, MODEL_SOURCE_ATTRIBUTE, "")
 	return source if isinstance(source, str) else ""
+
+
+def _dropNullScanResults(data) -> bool:
+	"""Remove an explicit "scanResults": None. -> whether one was removed.
+
+	Mirror rows the official store never scanned carry no scan results, so the
+	model holds None and NVDA's asdict() caches it as JSON null. NVDA's
+	VirusTotalScanResults.fromDict reads a missing key as "not scanned" but
+	raises on null, logging "Malformed add-on scan results" on every load.
+	"""
+	if isinstance(data, dict) and "scanResults" in data and data["scanResults"] is None:
+		del data["scanResults"]
+		return True
+	return False
+
+
+def _cleanCachedScanResults(cacheDir) -> int:
+	"""Strip null scan results from NVDA's per-add-on cache files (<addonId>.json)
+	written before the asdict fix. -> number of files rewritten."""
+	import glob
+	import json
+
+	cleaned = 0
+	for path in glob.glob(os.path.join(cacheDir, "*.json")):
+		try:
+			with open(path, "r", encoding="utf-8") as f:
+				data = json.load(f)
+			if not _dropNullScanResults(data):
+				continue
+			tmp = path + ".tmp"
+			with open(tmp, "w", encoding="utf-8") as f:
+				json.dump(data, f, ensure_ascii=False)
+			os.replace(tmp, path)
+			cleaned += 1
+		except (OSError, ValueError):
+			# Unreadable entries are NVDA's to report; leave them as they are.
+			continue
+	return cleaned
 
 
 def _isSecureContext() -> bool:
