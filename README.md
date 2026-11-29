@@ -142,7 +142,7 @@ https://nvda.serrebiradio.com
 Three ways to do this:
 
 1. **Install the helper add-on** — latest build:
-   [Download addonStoreMirror 1.14.4](https://git.serrebiradio.com/serrebi/nvda-addon-mirror/releases/download/v1.14.4/addonStoreMirror-1.14.4.nvda-addon).
+   [Download addonStoreMirror 1.15.0](https://git.serrebiradio.com/serrebi/nvda-addon-mirror/releases/download/v1.15.0/addonStoreMirror-1.15.0.nvda-addon).
    It sets `[addonStore] baseServerURL` to the mirror on startup and restores it
    when disabled — the same mechanism
    [nvdacn/NVDAUpdateMirror](https://github.com/nvdacn/NVDAUpdateMirror) uses.
@@ -155,6 +155,10 @@ Three ways to do this:
    Version 1.4.4 groups the regular Add-on Store (the mirror) and the official
    NVDA store under Tools > Add-on Store. With "Search while typing" unchecked,
    press Enter in the search field to apply or clear the search.
+   The same submenu opens BestMidi, NVDA Add-ons RU and the Spanish catalog
+   independently. Their own verified releases appear even when another source
+   supplies the combined store's entry. Each dialog has a **View store on web**
+   button. Community catalog views use the mirror's English listing.
    Version 1.4.5 adds more-by-author and more-like-this discovery, a changelog
    history viewer with last-updated sorting, remembered browsing settings and
    configurable source columns, a choice of default store with source-aware

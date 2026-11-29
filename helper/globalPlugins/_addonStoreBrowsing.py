@@ -556,6 +556,13 @@ def enable(plugin: Any, settingsPanel: Any) -> None:
 		helper = args[0] if args else kwargs.get("filterCtrlHelper")
 		if helper is None:
 			return
+		websiteFor = getattr(plugin, "_storeWebsite", None)
+		if websiteFor is not None:
+			website = websiteFor(keyFor(dialog))
+			if website:
+				webButton = wx.Button(dialog, label=_("View store on &web"))
+				helper.addItem(webButton)
+				webButton.Bind(wx.EVT_BUTTON, lambda evt: wx.LaunchDefaultBrowser(website))
 		# Translators: Opens the native checklist of catalog sources to display.
 		button = wx.Button(dialog, label=_("Filter so&urces..."))
 		helper.addItem(button)

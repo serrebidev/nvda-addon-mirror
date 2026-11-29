@@ -101,6 +101,8 @@ class PolicyReviewTests(unittest.TestCase):
                 seen.append(Network._getBaseURL())
                 return seen[-1]
             getLatestAddons = getLatestCompatibleAddons
+            def catalogURL(self):
+                return DataManager._getAddonStoreURL("all", "de_DE", "2026.3.1")
             def _cacheCompatibleAddons(self, *, addonData, cacheHash):
                 if self.writeEnabled and addonData and cacheHash:
                     with open(self._cacheCompatibleFile, "w", encoding="utf-8") as file:
@@ -113,6 +115,9 @@ class PolicyReviewTests(unittest.TestCase):
                 return {"loaded": path}
         class DataManager:
             _DataManager = Manager
+            @staticmethod
+            def _getAddonStoreURL(channel, lang, nvdaApiVersion):
+                return f"{Network._getBaseURL()}/{lang}/{channel}/{nvdaApiVersion}.json"
         class StoreVM:
             def __init__(self):
                 pass
@@ -136,6 +141,15 @@ class PolicyReviewTests(unittest.TestCase):
             self.assertEqual(
                 ["https://mirror.example", "https://official.example"], seen,
             )
+
+    def test_independent_store_uses_english_without_changing_default_locale(self):
+        with tempfile.TemporaryDirectory() as directory:
+            router, _network, managerClass, _store, _baseURL, _seen = self._router(directory)
+            manager = managerClass()
+            source = policy.INDEPENDENT_STORES[0]
+            with router.source(source):
+                self.assertEqual(f"{source}/en/all/2026.3.1.json", manager.catalogURL())
+            self.assertEqual("https://mirror.example/de_DE/all/2026.3.1.json", manager.catalogURL())
 
     def test_keyword_cache_write_is_marked_but_skipped_write_is_not_relabelled(self):
         with tempfile.TemporaryDirectory() as directory:

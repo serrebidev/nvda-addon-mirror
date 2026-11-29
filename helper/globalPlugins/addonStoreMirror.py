@@ -31,6 +31,12 @@ addonHandler.initTranslation()
 MIRROR_STORE_URL = "https://nvda.serrebiradio.com"
 # An empty baseServerURL means NVDA's official store.
 OFFICIAL_STORE_URL = ""
+STORE_BROWSE_TARGETS = {
+	OFFICIAL_STORE_URL: ("Official NVDA store", "https://addonstore.nvaccess.org/"),
+	f"{MIRROR_STORE_URL}/stores/bestmidi": ("BestMidi", "https://bestmidi.com/addons/"),
+	f"{MIRROR_STORE_URL}/stores/ru": ("NVDA Add-ons RU", "https://nvda-addons.ru/"),
+	f"{MIRROR_STORE_URL}/stores/es": ("Spanish NVDA add-ons", "https://nvda.es/"),
+}
 STORE_SOURCE_KEY = "storeSource"
 MODEL_SOURCE_ATTRIBUTE = "_serrebiStoreSource"
 SEARCH_SCOPES = ("all", "title", "author", "description", "id", "source")
@@ -1376,6 +1382,11 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			wx.ID_ANY, _("&Official NVDA store..."),
 		)
 		sysTrayIcon.Bind(wx.EVT_MENU, self._onBrowseOfficialStore, officialItem)
+		for url, (name, _website) in STORE_BROWSE_TARGETS.items():
+			if url == OFFICIAL_STORE_URL:
+				continue
+			item = storeMenu.Append(wx.ID_ANY, _("{store}...").format(store=_(name)))
+			sysTrayIcon.Bind(wx.EVT_MENU, lambda evt, url=url: self._browseStore(url), item)
 		# Translators: Tools submenu containing the mirror and official stores.
 		self._toolsMenuItems = [toolsMenu.AppendSubMenu(storeMenu, _("&Add-on Store"))]
 		self._addBundleMenuItems(toolsMenu, sysTrayIcon)
@@ -1505,6 +1516,14 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self._settingsPanelRegistered = False
 
 	def _onBrowseOfficialStore(self, evt):
+		self._browseStore(OFFICIAL_STORE_URL)
+
+	def _storeWebsite(self, url):
+		if url == MIRROR_STORE_URL:
+			return f"{MIRROR_STORE_URL}/store.html"
+		return STORE_BROWSE_TARGETS.get(url, ("", ""))[1]
+
+	def _browseStore(self, url):
 		# An empty baseServerURL is NVDA's official store. Restore the selected
 		# default, which may be the mirror, original, or a custom HTTPS source.
 		try:
@@ -1512,7 +1531,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			restoreURL = selectedURL(config.conf["serrebiStore"])
 		except ImportError:
 			restoreURL = MIRROR_STORE_URL
-		self._openStore(OFFICIAL_STORE_URL, restoreURL=restoreURL)
+		self._openStore(url, restoreURL=restoreURL)
 
 	def _openStore(self, url, restoreURL):
 		"""Open the Add-on Store at the given URL.
@@ -1529,6 +1548,9 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			if isinstance(win, AddonStoreDialog):
 				win.Raise()
 				win.SetFocus()
+				if getattr(win, "_serrebiStoreKey", url) != url:
+					import ui
+					ui.message(_("Close the current Add-on Store before opening another store."))
 				return
 		previousURL = config.conf["addonStore"]["baseServerURL"]
 		config.conf["addonStore"]["baseServerURL"] = url
@@ -1544,7 +1566,11 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			if prePopup is not None:
 				prePopup()
 			try:
-				dialog = AddonStoreDialog(gui.mainFrame, storeVM)
+				if url in STORE_BROWSE_TARGETS and url != OFFICIAL_STORE_URL:
+					from addonStore.models.status import _StatusFilterKey
+					dialog = AddonStoreDialog(gui.mainFrame, storeVM, openToTab=_StatusFilterKey.AVAILABLE)
+				else:
+					dialog = AddonStoreDialog(gui.mainFrame, storeVM)
 			except SettingsDialog.MultiInstanceErrorWithDialog as error:
 				config.conf["addonStore"]["baseServerURL"] = previousURL
 				error.dialog.SetFocus()
@@ -1554,6 +1580,10 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				# directly (SettingsDialog.onClose -> DestroyLater) without
 				# one, so only the destroy event is seen on every way out.
 				dialog.Bind(wx.EVT_WINDOW_DESTROY, self._makeCloseRestorer(dialog, restoreURL))
+			if url in STORE_BROWSE_TARGETS and hasattr(dialog, "SetTitle"):
+				name, _website = STORE_BROWSE_TARGETS[url]
+				dialog.SetTitle(_("{store} Add-on Store").format(store=_(name))
+					if url != OFFICIAL_STORE_URL else _("Official NVDA Add-on Store"))
 			dialog.Show()
 			if policyRouter is not None:
 				# The dialog VM has captured its temporary source. Restore the

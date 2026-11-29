@@ -10,6 +10,7 @@ from urllib.parse import urlparse
 
 OFFICIAL = ""
 MIRROR = "https://nvda.serrebiradio.com"
+INDEPENDENT_STORES = tuple(f"{MIRROR}/stores/{source}" for source in ("bestmidi", "ru", "es"))
 _source = contextvars.ContextVar("serrebiAddonStoreSource", default=None)
 
 
@@ -78,6 +79,13 @@ class Router:
 			return self.currentURL() or self.officialBaseURL
 		self.baseReplacement = getBaseURL
 		self._patch(patch, network, "_getBaseURL", self.baseReplacement)
+		originalStoreURL = getattr(dataManager, "_getAddonStoreURL", None)
+		if originalStoreURL is not None:
+			def getAddonStoreURL(channel, lang, nvdaApiVersion):
+				if self.currentURL() in INDEPENDENT_STORES:
+					lang = "en"
+				return originalStoreURL(channel, lang, nvdaApiVersion)
+			self._patch(patch, dataManager, "_getAddonStoreURL", getAddonStoreURL)
 		for name in ("getLatestCompatibleAddons", "getLatestAddons"):
 			original = getattr(dataManager._DataManager, name)
 			def fetch(manager, *args, _original=original, **kwargs):

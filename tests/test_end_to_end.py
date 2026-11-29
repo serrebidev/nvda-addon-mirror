@@ -574,6 +574,12 @@ class EndToEndTests(unittest.TestCase):
             with self.subTest(source=source):
                 self.assertIn(mirror.STORE_SOURCE_LABELS[source], labels)
 
+    def test_independent_store_keeps_a_row_replaced_in_the_combined_store(self):
+        rows = json.loads(self.third.text("stores", "ru", "en", "all", "latest.json"))
+        self.assertIn(self.s.fork_release, {row["URL"] for row in rows})
+        self.assertNotIn(self.s.fork_release, {row["URL"] for row in self.third.rows()})
+        self.assertEqual({mirror.STORE_SOURCE_LABELS["ru"]}, {row["storeSource"] for row in rows})
+
     def test_an_author_release_row_gets_its_real_id(self):
         self.assertEqual("ownerAddon", self.third.by_url(self.s.owner_url)[0]["addonId"])
 

@@ -185,6 +185,7 @@ USER_AGENT = (
 )
 
 ALL_SOURCES = ("official", "bestmidi", "ru", "es", "github_owner", "forgejo_owner", "pinned")
+INDEPENDENT_SOURCES = ("bestmidi", "ru", "es")
 
 #: How much each source is trusted when two of them describe the same add-on.
 #: Used both to pick the winning entry (see dedupe) and to pick which source's
@@ -6280,6 +6281,24 @@ def emit(
                 )
 
 
+def emit_independent_store(out_dir, source, rows, channels, back_compat_by_ver, dump):
+    """Write a single English copy per API version for the helper's source view."""
+    root = os.path.join(out_dir, "stores", source)
+    views = {"latest": dump(rows)}
+    for version, floor in back_compat_by_ver.items():
+        views[version] = dump(_compatible_for_api_version(rows, parse_api_version(version), floor))
+    hasher = hashlib.sha256()
+    for version, data in views.items():
+        hasher.update(version.encode() + b"\0" + data)
+        for channel in channels:
+            directory = os.path.join(root, "en", channel)
+            os.makedirs(directory, exist_ok=True)
+            with open(os.path.join(directory, f"{version}.json"), "wb") as f:
+                f.write(data)
+    with open(os.path.join(root, "cacheHash.json"), "wb") as f:
+        f.write(dump(hasher.hexdigest()))
+
+
 _AUDIT_REQUIRED_KEYS = (
     "addonId", "displayName", "description", "publisher", "channel",
     "addonVersionName", "addonVersionNumber", "license", "sourceURL", "URL",
@@ -6355,7 +6374,9 @@ def audit_catalog(out_dir, api_version_path=NVDA_API_VERSIONS_PATH):
     bundled_floors = load_nvda_api_versions(api_version_path)
     counts = stats.get("compatible_counts") or {}
 
-    for path in sorted(glob.glob(os.path.join(out_dir, "*", "all", "*.json"))):
+    main_paths = set(glob.glob(os.path.join(out_dir, "*", "all", "*.json")))
+    source_paths = glob.glob(os.path.join(out_dir, "stores", "*", "en", "all", "*.json"))
+    for path in sorted(main_paths.union(source_paths)):
         ver_name = os.path.splitext(os.path.basename(path))[0]
         is_latest = ver_name == "latest"
         ver_tuple = floor = None
@@ -6379,7 +6400,7 @@ def audit_catalog(out_dir, api_version_path=NVDA_API_VERSIONS_PATH):
                 f"{path}: expected a JSON list, got {type(entries).__name__}"
             )
             continue
-        if is_latest and not entries:
+        if is_latest and not entries and path in main_paths:
             problems.append(f"{path}: empty, which is an empty Add-on Store")
         seen = set()
         for index, addon in enumerate(entries):
@@ -6419,7 +6440,7 @@ def audit_catalog(out_dir, api_version_path=NVDA_API_VERSIONS_PATH):
             if row in seen:
                 problems.append(f"{label} duplicate (addonId, channel) row {row!r}")
             seen.add(row)
-        expected = counts.get(ver_name)
+        expected = counts.get(ver_name) if path in main_paths else None
         if expected is not None and len(entries) != expected:
             problems.append(
                 f"{path}: {len(entries)} entries, stats.json records {expected}"
@@ -6614,6 +6635,7 @@ def main():
             continue
         todo.append(e)
     log(f"After filter: {len(todo)} accepted, {len(rejected)} rejected")
+    independent = [e for e in todo if e["source"] in INDEPENDENT_SOURCES]
 
     # Only valid stronger-source entries suppress Spanish aliases. Matching is
     # channel-specific: a dev-only Russian entry must not hide a stable Spanish
@@ -6674,9 +6696,8 @@ def main():
     # 2c. Drop anything on the safety blocklist (blocked.json), from every
     # source. These are add-ons the mirror must never serve at all, e.g.
     # troll bundles that present themselves as malware.
-    todo, blocked_rejected = drop_blocked_entries(
-        todo, _load_blocked(BLOCKED_CONFIG_PATH)
-    )
+    blocklist = _load_blocked(BLOCKED_CONFIG_PATH)
+    todo, blocked_rejected = drop_blocked_entries(todo, blocklist)
     if blocked_rejected:
         rejected.extend(blocked_rejected)
         log(f"Blocked {len(blocked_rejected)} entries on the safety blocklist")
@@ -6704,6 +6725,15 @@ def main():
             f"Dropped {len(channel_duplicates)} pre-release entries identical "
             "to their stable release"
         )
+
+    combined_ids = {id(e) for e in todo}
+    for source in INDEPENDENT_SOURCES:
+        source_rows, _ = drop_blocked_entries(
+            [e for e in independent if e["source"] == source], blocklist,
+        )
+        source_rows, _ = drop_dead_downloads(source_rows)
+        source_rows, _ = drop_redundant_channel_duplicates(dedupe(source_rows))
+        todo.extend(e for e in source_rows if id(e) not in combined_ids)
 
     # 4. Download + hash (with persistent, resumable cache).
     cache_lock = threading.Lock()
@@ -6820,23 +6850,21 @@ def main():
             # and the next build dedupes the two properly.
             taken = {
                 (e["name"].casefold(), e.get("channel") or "stable")
-                for e in fresh if e["name"] == before[id(e)]
+                for e in fresh if id(e) in combined_ids and e["name"] == before[id(e)]
             }
-            kept = []
             for item in results:
                 e = item[0]
                 key = (e["name"].casefold(), e.get("channel") or "stable")
-                if e["name"] != before[id(e)] and key in taken:
+                if id(e) in combined_ids and e["name"] != before[id(e)] and key in taken:
                     rejected.append({
                         "addonId": before[id(e)],
                         "source": e.get("source"),
                         "reason": (f"bundle manifest names it {e['name']!r}, "
                                    "already published; dedupes next build"),
                     })
-                    continue
-                taken.add(key)
-                kept.append(item)
-            results = kept
+                    combined_ids.remove(id(e))
+                elif id(e) in combined_ids:
+                    taken.add(key)
         apply_manifest_claims(fresh, new_hashcache)
 
     # 4c. VirusTotal for every file the official store did not scan. Files
@@ -6862,7 +6890,8 @@ def main():
     # 5. Transform.
     output = []
     for e, digest, size in results:
-        output.append(transform(e, digest))
+        if id(e) in combined_ids:
+            output.append(transform(e, digest))
 
     rejected.extend(download_failed)
     rejected.sort(key=lambda r: (r.get("source") or "", r.get("addonId") or ""))
@@ -6983,6 +7012,19 @@ def main():
         back_compat_by_ver,
         site_base_url=args.site_base_url,
     )
+    digests = {id(e): digest for e, digest, _size in results}
+    for source in INDEPENDENT_SOURCES:
+        if source not in sources:
+            continue
+        rows, _ = drop_blocked_entries(
+            [e for e, _digest, _size in results if e["source"] == source], blocklist,
+        )
+        rows, _ = drop_redundant_channel_duplicates(dedupe(rows))
+        source_output = [transform(e, digests[id(e)]) for e in rows]
+        source_output.sort(key=lambda row: (row["addonId"], row["channel"]))
+        emit_independent_store(
+            args.out, source, source_output, channels, back_compat_by_ver, dump,
+        )
     # Release notes belong to the add-on, whichever row won dedupe. Read
     # now, not at dedupe: a release first downloaded in this build only got
     # its manifest ID in step 4b, and these are the same row objects.

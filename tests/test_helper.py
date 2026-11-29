@@ -720,9 +720,10 @@ class HelperToolsMenuTests(unittest.TestCase):
         self.assertEqual("&Add-on Store", label)
         self.assertEqual(("item", "&Add-on store..."), submenu.items[0])
         self.assertIn("official", submenu.items[1][1].lower())
-        self.assertEqual(2, len(submenu.items))
+        self.assertEqual(["BestMidi...", "NVDA Add-ons RU...", "Spanish NVDA add-ons..."],
+                         [item[1] for item in submenu.items[2:]])
         binds = gui.mainFrame.sysTrayIcon.binds
-        self.assertEqual(3, len(binds))
+        self.assertEqual(6, len(binds))
         event, _handler, _source = binds[0]
         self.assertIs(self.wx.EVT_MENU, event)
 
@@ -746,6 +747,9 @@ class HelperToolsMenuTests(unittest.TestCase):
         self.assertEqual(
             [(helper.OFFICIAL_STORE_URL, helper.MIRROR_STORE_URL)], opened,
         )
+        _gui.mainFrame.sysTrayIcon.binds[1][1](None)
+        self.assertEqual((f"{helper.MIRROR_STORE_URL}/stores/bestmidi", helper.MIRROR_STORE_URL),
+                         opened[-1])
 
     def test_remove_menu_items(self):
         _helper, plugin, gui, modules = self._makeMenuPlugin()
