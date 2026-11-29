@@ -2544,8 +2544,8 @@ def _release_state_version(state):
         return None
 
 
-def _attach_first_publication(entries, candidates):
-    """Copy each release asset's first-release evidence onto its catalog row.
+def _attach_release_metadata(entries, candidates):
+    """Copy first-release evidence and download counts onto catalog rows.
 
     Rows reused from the catalog or the manifest cache never saw the listing,
     so this runs over every row by download URL.
@@ -2555,8 +2555,16 @@ def _attach_first_publication(entries, candidates):
         for candidate in candidates
         if candidate.get("first_published_at") and candidate.get("first_release_url")
     }
+    counts_by_url = {
+        candidate.get("download_url"): count
+        for candidate in candidates
+        if type(count := candidate.get("asset_download_count")) is int and count >= 0
+    }
     for entry in entries:
-        candidate = by_url.get(entry.get("download_url"))
+        url = entry.get("download_url")
+        if url in counts_by_url:
+            entry["asset_download_count"] = counts_by_url[url]
+        candidate = by_url.get(url)
         stamp = parse_iso8601_to_ms(candidate["first_published_at"]) if candidate else None
         if stamp:
             entry["first_published_ms"] = stamp
@@ -3908,7 +3916,7 @@ def fetch_github_owners(
             completed += 1
             if completed % 25 == 0:
                 _write_github_owner_cache(new_cache, cache_path)
-    _attach_first_publication(entries, candidates)
+    _attach_release_metadata(entries, candidates)
     _attach_release_history(entries, candidates)
     new_cache["__discovery__"] = discovery_snapshot
     _write_github_owner_cache(new_cache, cache_path)
@@ -4246,7 +4254,7 @@ def fetch_forgejo_owners(
         key: value for key, value in old_cache.items()
         if key != FORGEJO_CACHE_SECTION
     }
-    _attach_first_publication(entries, candidates)
+    _attach_release_metadata(entries, candidates)
     _attach_release_history(entries, candidates)
     new_cache[FORGEJO_CACHE_SECTION] = {
         "release_state": new_release_state,

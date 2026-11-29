@@ -2019,7 +2019,8 @@ class GitHubOwnerTests(unittest.TestCase):
         self.assertTrue(mirror._needs_release_history({"candidates": [legacy]}))
 
         entries = [{"name": "demo", "download_url": candidate["download_url"]}]
-        mirror._attach_first_publication(entries, [candidate])
+        mirror._attach_release_metadata(entries, [candidate])
+        self.assertEqual(0, entries[0]["asset_download_count"])
         winner = {"name": "Demo", "download_url": "https://bestmidi/demo.nvda-addon"}
         mirror.carry_first_publication(entries + [winner], [winner])
         self.assertEqual(entries[0]["first_published_ms"], winner["first_published_ms"])
