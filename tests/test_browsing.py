@@ -19,12 +19,17 @@ class BrowsingTests(unittest.TestCase):
         wx.Dialog = object
         wx.CallAfter = lambda callback, *args: callback(*args)
         wx.EVT_BUTTON = object()
+        wx.LEFT = 1
         class Button:
             def __init__(self, parent, label):
+                self.label = label
                 self.handler = None
 
             def Bind(self, event, handler):
                 self.handler = handler
+
+            def MoveAfterInTabOrder(self, anchor):
+                self.tabAnchor = anchor
         wx.Button = Button
         handler = types.ModuleType("addonHandler")
         handler.initTranslation = lambda: None
@@ -424,12 +429,22 @@ class BrowsingTests(unittest.TestCase):
             )
             dialog = object.__new__(Dialog)
             dialog._storeVM = store
-            Dialog.__init__(dialog)
-            buttons = []
+            external = mock.Mock()
+            footer = external.GetContainingSizer.return_value
+            footer.GetItemCount.return_value = 2
+            settings = footer.GetItem.return_value.GetWindow.return_value
+            dialog.externalInstallButton = external
+            dialog.Layout = mock.Mock()
+            plugin._storeWebsite = lambda key: "https://example.invalid"
             with mock.patch.object(builtins, "_", lambda text: text, create=True):
-                dialog._createFilterControls(types.SimpleNamespace(addItem=buttons.append))
+                Dialog.__init__(dialog)
+            source, web = [call.args[0] for call in footer.Add.call_args_list]
+            self.assertEqual("Filter so&urces...", source.label)
+            self.assertEqual("View store on &web", web.label)
+            self.assertIs(settings, source.tabAnchor)
+            self.assertIs(source, web.tabAnchor)
             dialogRef = weakref.ref(dialog)
-            handler = buttons[0].handler
+            handler = source.handler
             del dialog
             self.assertIsNone(dialogRef())
             handler(None)

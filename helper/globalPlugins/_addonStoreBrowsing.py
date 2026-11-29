@@ -322,7 +322,6 @@ def enable(plugin: Any, settingsPanel: Any) -> None:
 
 	originalTabChange = dialogClass.onListTabPageChange
 	originalInit = dialogClass.__init__
-	originalControls = dialogClass._createFilterControls
 	originalColumnChange = dialogClass.onColumnFilterChange
 	originalChannelChange = dialogClass.onChannelFilterChange
 	originalEnabledChange = dialogClass.onEnabledFilterChange
@@ -364,6 +363,7 @@ def enable(plugin: Any, settingsPanel: Any) -> None:
 			name = states.get(key, {}).get("lastTab") if _getSetting("rememberTab") else None
 			kwargs["openToTab"] = resolver(name)
 		originalInit(dialog, *args, **kwargs)
+		addStoreButtons(dialog)
 		dialogs.add(dialog)
 		dialog._storeVM.listVM._serrebiBrowsingDialogRef = dialogRef
 
@@ -551,21 +551,24 @@ def enable(plugin: Any, settingsPanel: Any) -> None:
 		if hasattr(parent, "columnFilterCtrl"):
 			parent.columnFilterCtrl.SetSelection(_sortFields(vm).index(field) * 2 + reverse)
 
-	def createControls(dialog, *args, **kwargs):
-		originalControls(dialog, *args, **kwargs)
-		helper = args[0] if args else kwargs.get("filterCtrlHelper")
-		if helper is None:
+	def addStoreButtons(dialog):
+		externalInstall = getattr(dialog, "externalInstallButton", None)
+		sizer = externalInstall.GetContainingSizer() if externalInstall is not None else None
+		if sizer is None:
 			return
-		websiteFor = getattr(plugin, "_storeWebsite", None)
-		if websiteFor is not None:
-			website = websiteFor(keyFor(dialog))
-			if website:
-				webButton = wx.Button(dialog, label=_("View store on &web"))
-				helper.addItem(webButton)
-				webButton.Bind(wx.EVT_BUTTON, lambda evt: wx.LaunchDefaultBrowser(website))
+		anchor = sizer.GetItem(sizer.GetItemCount() - 1).GetWindow()
 		# Translators: Opens the native checklist of catalog sources to display.
 		button = wx.Button(dialog, label=_("Filter so&urces..."))
-		helper.addItem(button)
+		sizer.Add(button, flag=wx.LEFT, border=10)
+		button.MoveAfterInTabOrder(anchor)
+		websiteFor = getattr(plugin, "_storeWebsite", None)
+		website = websiteFor(keyFor(dialog)) if websiteFor is not None else None
+		if website:
+			webButton = wx.Button(dialog, label=_("View store on &web"))
+			sizer.Add(webButton, flag=wx.LEFT, border=10)
+			webButton.MoveAfterInTabOrder(button)
+			webButton.Bind(wx.EVT_BUTTON, lambda evt: wx.LaunchDefaultBrowser(website))
+		dialog.Layout()
 		dialogRef = weakref.ref(dialog)
 		def choose(evt):
 			if _isSecure():
@@ -710,7 +713,6 @@ def enable(plugin: Any, settingsPanel: Any) -> None:
 		for owner, name, replacement in (
 			(dialogClass, "__init__", initDialog), (dialogClass, "onClose", saveBeforeClose),
 			(dialogClass, "onListTabPageChange", announceAfter(tabChange)),
-			(dialogClass, "_createFilterControls", createControls),
 			(dialogClass, "onColumnFilterChange", announceAfter(saveAfter(originalColumnChange))),
 			(dialogClass, "onChannelFilterChange", announceAfter(saveAfter(originalChannelChange))),
 			(dialogClass, "onEnabledFilterChange", announceAfter(saveAfter(originalEnabledChange))),
