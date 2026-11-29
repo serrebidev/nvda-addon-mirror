@@ -293,12 +293,14 @@ class ChangelogTests(unittest.TestCase):
                 {
                     "changelog": "Notes", "releaseTime": 123, "lastUpdatedTime": 789,
                     "originalPublicationTime": 111,
+                    "assetDownloadCount": 0,
                     "originalPublicationSource": "https://evidence.example/initial",
                 },
             )
             self.assertEqual(123, model.asdict()["releaseTime"])
             self.assertEqual(789, model.asdict()["lastUpdatedTime"])
             self.assertEqual(111, model.asdict()["originalPublicationTime"])
+            self.assertEqual(0, model.asdict()["assetDownloadCount"])
             self.assertEqual(
                 "https://evidence.example/initial", model.asdict()["originalPublicationSource"],
             )

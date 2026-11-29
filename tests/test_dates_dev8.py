@@ -249,6 +249,7 @@ class DateSemanticsTests(unittest.TestCase):
         known = StoreModel(
             submissionTime=1600000000000,
             changelog="Fixed list navigation.\nMore notes.",
+            _serrebiAssetDownloadCount=0,
             _serrebiOriginalPublicationTime=1599303382000,
             _serrebiOriginalPublicationSource="https://evidence.example/initial",
         )
@@ -259,8 +260,9 @@ class DateSemanticsTests(unittest.TestCase):
         self.assertEqual("Last updated:", view.rows[0][0])
         self.assertNotEqual("Unknown", view.rows[0][1])
         self.assertEqual(("Latest change:", "Fixed list navigation."), view.rows[1])
-        self.assertEqual("Date meaning:", view.rows[2][0])
-        self.assertEqual(3, len(view.rows))
+        self.assertEqual(("Release file downloads:", "0"), view.rows[2])
+        self.assertEqual("Date meaning:", view.rows[3][0])
+        self.assertEqual(4, len(view.rows))
         self.assertFalse(any("First publication" in label for label, value in view.rows))
 
         retained_append = view._appendDetailsLabelValue

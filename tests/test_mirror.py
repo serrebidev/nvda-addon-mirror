@@ -2000,9 +2000,11 @@ class GitHubOwnerTests(unittest.TestCase):
             release("v2", "2026-05-01T00:00:00Z", "demo-2.0.nvda-addon"),
             release("v1", "2023-02-03T00:00:00Z", "demo-1.0.nvda-addon"),
         ]
+        releases[0]["assets"][0]["download_count"] = 0
         (candidate,) = mirror._release_asset_candidates_from_records(
             "example/demo", releases, page_size=mirror.GITHUB_RELEASE_PAGE
         )
+        self.assertEqual(0, candidate["asset_download_count"])
         self.assertEqual("2023-02-03T00:00:00Z", candidate["first_published_at"])
         self.assertTrue(candidate["first_release_url"].endswith("/tag/v1"))
         self.assertFalse(mirror._needs_release_history({"candidates": [candidate]}))

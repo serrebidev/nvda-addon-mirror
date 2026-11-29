@@ -26,6 +26,8 @@ MODEL_RELEASE_TIME_ATTRIBUTE = "_serrebiReleaseTime"
 MODEL_LAST_UPDATED_TIME_ATTRIBUTE = "_serrebiLastUpdatedTime"
 MODEL_ORIGINAL_PUBLICATION_TIME_ATTRIBUTE = "_serrebiOriginalPublicationTime"
 MODEL_ORIGINAL_PUBLICATION_SOURCE_ATTRIBUTE = "_serrebiOriginalPublicationSource"
+ASSET_DOWNLOAD_COUNT_KEY = "assetDownloadCount"
+MODEL_ASSET_DOWNLOAD_COUNT_ATTRIBUTE = "_serrebiAssetDownloadCount"
 HISTORY_URL = "https://nvda.serrebiradio.com/history/{addonId}.json"
 MAX_HISTORY_BYTES = 4 * 1024 * 1024
 #: Dates before 2001 are a catalog's placeholder, not a release.
@@ -318,6 +320,9 @@ class ChangelogFeature:
 				if publication is not None and source is not None:
 					object.__setattr__(model, MODEL_ORIGINAL_PUBLICATION_TIME_ATTRIBUTE, publication)
 					object.__setattr__(model, MODEL_ORIGINAL_PUBLICATION_SOURCE_ATTRIBUTE, source)
+				count = data.get(ASSET_DOWNLOAD_COUNT_KEY)
+				if type(count) is int and count >= 0:
+					object.__setattr__(model, MODEL_ASSET_DOWNLOAD_COUNT_ATTRIBUTE, count)
 				return model
 			self.plugin._rememberPatch(modelModule, name, factory)
 			if dataManager is not None and getattr(dataManager, name, None) is original:
@@ -331,6 +336,7 @@ class ChangelogFeature:
 				(LAST_UPDATED_TIME_KEY, MODEL_LAST_UPDATED_TIME_ATTRIBUTE),
 				(ORIGINAL_PUBLICATION_TIME_KEY, MODEL_ORIGINAL_PUBLICATION_TIME_ATTRIBUTE),
 				(ORIGINAL_PUBLICATION_SOURCE_KEY, MODEL_ORIGINAL_PUBLICATION_SOURCE_ATTRIBUTE),
+				(ASSET_DOWNLOAD_COUNT_KEY, MODEL_ASSET_DOWNLOAD_COUNT_ATTRIBUTE),
 			):
 				value = getattr(model, attribute, None)
 				if isinstance(value, (str, int, float)):
@@ -469,6 +475,9 @@ class ChangelogFeature:
 			if isinstance(notes, str) and notes.strip():
 				preview = notes.strip().splitlines()[0].strip()
 				append(_("Latest change:"), preview if len(preview) <= 240 else preview[:239] + "…")
+			count = getattr(details, MODEL_ASSET_DOWNLOAD_COUNT_ATTRIBUTE, None)
+			if count is not None:
+				append(_("Release file downloads:"), format(count, "n"))
 			append(_("Date meaning:"), _(
 				"Date supplied by the catalog: release, submission, file modification or repository activity date, "
 				"depending on the source. Some sources fall back to repository creation. "

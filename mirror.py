@@ -2918,6 +2918,7 @@ def _release_asset_candidates_from_records(repo, releases, page_size=None):
                 "repo": repo,
                 "channel": channel,
                 "asset_name": asset_name,
+                "asset_download_count": asset.get("download_count", asset.get("downloadCount")),
                 "download_url": (
                     asset.get("browser_download_url")
                     or asset.get("downloadUrl")
@@ -3256,6 +3257,7 @@ def _github_asset_entry(candidate, source="github_owner",
         "license_url": "",
         "changelog": candidate.get("changelog") or "",
         "download_url": candidate["download_url"],
+        "asset_download_count": candidate.get("asset_download_count"),
         "submission_ms": parse_iso8601_to_ms(candidate.get("published_at")),
         "min_nvda": parse_api_version(
             _manifest_value(manifest_text, "minimumNVDAVersion")
@@ -4753,6 +4755,9 @@ def transform(entry, sha256):
     changelog = clean_text(entry.get("changelog"))
     if changelog:
         obj["changelog"] = changelog
+    download_count = entry.get("asset_download_count")
+    if type(download_count) is int and download_count >= 0:
+        obj["assetDownloadCount"] = download_count
     if homepage:
         # Keep absolute URLs only; a bare path renders as a broken link.
         if homepage.startswith("http"):
