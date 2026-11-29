@@ -142,7 +142,7 @@ https://nvda.serrebiradio.com
 Three ways to do this:
 
 1. **Install the helper add-on** — latest build:
-   [Download addonStoreMirror 1.14.0](https://git.serrebiradio.com/serrebi/nvda-addon-mirror/releases/download/v1.14.0/addonStoreMirror-1.14.0.nvda-addon).
+   [Download addonStoreMirror 1.14.2](https://git.serrebiradio.com/serrebi/nvda-addon-mirror/releases/download/v1.14.2/addonStoreMirror-1.14.2.nvda-addon).
    It sets `[addonStore] baseServerURL` to the mirror on startup and restores it
    when disabled — the same mechanism
    [nvdacn/NVDAUpdateMirror](https://github.com/nvdacn/NVDAUpdateMirror) uses.
@@ -348,6 +348,13 @@ yunohost app install my_webapp --args "domain=nvda.serrebiradio.com&path=/&is_pu
 yunohost domain cert install nvda.serrebiradio.com --no-checks
 git clone https://git.serrebiradio.com/serrebi/nvda-addon-mirror.git /opt/nvda-addon-mirror
 ```
+
+Install `scripts/mirror-locale-fallback.conf` in
+`/etc/nginx/conf.d/nvda.serrebiradio.com.d/my_webapp.d/`. Adjust its `root`
+if the app uses a different web root, then run `nginx -t && systemctl reload nginx`.
+Regional requests such as `nl_NL` use the exact catalog if it exists, then
+the base language, then English. Each lookup keeps the requested channel
+and NVDA API version.
 
 Then point the refresh at the app's web root
 (`/var/www/my_webapp__<n>/www`) via `MIRROR_WEBROOT`, store a Forgejo token
