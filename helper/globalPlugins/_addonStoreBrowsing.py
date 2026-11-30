@@ -396,7 +396,6 @@ def enable(plugin: Any, settingsPanel: Any) -> None:
 				dialog.addonListView.MoveAfterInTabOrder(search)
 		details = getattr(dialog, "addonDetailsView", None)
 		if details is not None:
-			details.MoveAfterInTabOrder(dialog.addonListView)
 			addPrimaryAction(dialog, details)
 		if hasattr(dialog, "includeIncompatibleCtrl"):
 			holder = wx.Panel(dialog)
@@ -607,14 +606,22 @@ def enable(plugin: Any, settingsPanel: Any) -> None:
 		# Translators: Opens the dialog for sorting and filtering add-ons.
 		button = wx.Button(dialog, label=_("Add-on &filters..."))
 		sizer.Add(button, flag=wx.LEFT, border=10)
-		button.MoveAfterInTabOrder(anchor)
+		# Keep the filters next to the list: tab goes search, list, filters,
+		# then the details pane, instead of crossing the empty details pane
+		# to reach the filters at the end of the dialog.
+		button.MoveAfterInTabOrder(getattr(dialog, "addonListView", anchor))
 		websiteFor = getattr(plugin, "_storeWebsite", None)
 		website = websiteFor(keyFor(dialog)) if websiteFor is not None else None
+		lastButton = button
 		if website:
 			webButton = wx.Button(dialog, label=_("View store on &web"))
 			sizer.Add(webButton, flag=wx.LEFT, border=10)
 			webButton.MoveAfterInTabOrder(button)
+			lastButton = webButton
 			webButton.Bind(wx.EVT_BUTTON, lambda evt: wx.LaunchDefaultBrowser(website))
+		details = getattr(dialog, "addonDetailsView", None)
+		if details is not None:
+			details.MoveAfterInTabOrder(lastButton)
 		dialog.Layout()
 		dialogRef = weakref.ref(dialog)
 		def choose(evt):

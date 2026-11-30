@@ -464,7 +464,8 @@ class BrowsingTests(unittest.TestCase):
             label.MoveAfterInTabOrder.assert_called_once_with(dialog.addonListTabs)
             dialog.searchFilterCtrl.MoveAfterInTabOrder.assert_called_once_with(label)
             dialog.addonListView.MoveAfterInTabOrder.assert_called_once_with(dialog.searchFilterCtrl)
-            details.MoveAfterInTabOrder.assert_called_once_with(dialog.addonListView)
+            details.MoveAfterInTabOrder.assert_called_once_with(
+                [call.args[0] for call in footer.Add.call_args_list][1])
             primary = details.contents.Insert.call_args.args[1]
             self.assertIs(details.descriptionTextCtrl, primary.tabAnchor)
             event = mock.Mock()
@@ -480,7 +481,7 @@ class BrowsingTests(unittest.TestCase):
             source, web = [call.args[0] for call in footer.Add.call_args_list]
             self.assertEqual("Add-on &filters...", source.label)
             self.assertEqual("View store on &web", web.label)
-            self.assertIs(settings, source.tabAnchor)
+            self.assertIs(dialog.addonListView, source.tabAnchor)
             self.assertIs(source, web.tabAnchor)
             dialogRef = weakref.ref(dialog)
             handler = source.handler
