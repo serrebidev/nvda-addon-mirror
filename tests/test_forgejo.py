@@ -422,6 +422,32 @@ class ForgejoPriorityTests(unittest.TestCase):
 
 
 class ForgejoPinnedTests(unittest.TestCase):
+    def test_pin_uses_first_release_of_selected_family_only_when_listing_is_complete(self):
+        releases = []
+        for tag, asset, date in (
+            ("v2", "tool-2.0.nvda-addon", "2026-04-10T00:00:00Z"),
+            ("v1", "tool-1.0.nvda-addon", "2023-02-03T00:00:00Z"),
+            ("unrelated", "other-1.0.nvda-addon", "2020-07-08T00:00:00Z"),
+        ):
+            releases.append({
+                "tag_name": tag, "published_at": date,
+                "html_url": f"https://github.com/owner/tool/releases/tag/{tag}",
+                "assets": [{"name": asset, "browser_download_url": f"https://example.org/{asset}"}],
+            })
+        for listing, expected in ((releases, 1675382400000), (releases + [{}] * 17, None)):
+            with self.subTest(records=len(listing)), mock.patch.object(
+                mirror, "http_get", return_value=json.dumps(listing).encode(),
+            ), mock.patch.object(
+                mirror, "cached_pinned_bundle", return_value=bundle_bytes("tool", "2.0"),
+            ):
+                [entry] = mirror._fetch_one_pinned(
+                    {"fork_policy": "include"}, "owner/tool", "owner-tool",
+                )
+                self.assertEqual(expected, entry.get("first_published_ms"))
+                if expected:
+                    self.assertEqual("https://github.com/owner/tool/releases/tag/v1",
+                                     entry["first_published_url"])
+
     def test_forgejo_pin_uses_the_instance_urls_and_label(self):
         bundle = bundle_bytes("forgedAddon", "1.2")
         releases = [{

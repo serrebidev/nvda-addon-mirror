@@ -1723,11 +1723,12 @@ def cached_pinned_bundle(asset):
 
 def _fetch_one_pinned(spec, repo, addon_id):
     host = (spec.get("host") or "github").strip().lower()
+    page_size = 20
     if host == "forgejo":
         # Forgejo serves GitHub-shaped release JSON; only the base URL, the
         # page-size parameter, and the token scheme differ.
         web_base = FORGEJO_WEB
-        releases_url = f"{FORGEJO_API}/repos/{repo}/releases?limit=20"
+        releases_url = f"{FORGEJO_API}/repos/{repo}/releases?limit={page_size}"
         api_headers = {
             "User-Agent": USER_AGENT,
             "Accept": "application/json",
@@ -1736,7 +1737,7 @@ def _fetch_one_pinned(spec, repo, addon_id):
             api_headers["Authorization"] = f"token {FORGEJO_TOKEN}"
     elif host == "github":
         web_base = "https://github.com"
-        releases_url = f"{GITHUB_API}/repos/{repo}/releases?per_page=20"
+        releases_url = f"{GITHUB_API}/repos/{repo}/releases?per_page={page_size}"
         api_headers = {
             "User-Agent": USER_AGENT,
             "Accept": "application/vnd.github+json",
@@ -1818,6 +1819,11 @@ def _fetch_one_pinned(spec, repo, addon_id):
         "sha256": digest,
         "_patched_bytes": patched,
     }
+    family = _asset_family(_windows_asset_name(asset["name"]))
+    first = _first_releases(releases, page_size).get(family)
+    if first:
+        entry["first_published_ms"] = parse_iso8601_to_ms(first[0])
+        entry["first_published_url"] = first[1]
     if host == "forgejo":
         # A Forgejo pin carries its own provenance label so the helper
         # add-on does not describe it as a GitHub release.
@@ -6703,8 +6709,12 @@ def main():
                 # Forgejo) takes over the author row's release notes. A fork
                 # pin has its own ID, so it never inherits the original's.
                 pin = pins.get((e.get("name") or "").casefold())
-                if pin is not None and e.get("release_history") and not pin.get("release_history"):
-                    pin["release_history"] = e["release_history"]
+                if pin is not None:
+                    if e.get("release_history") and not pin.get("release_history"):
+                        pin["release_history"] = e["release_history"]
+                    repo = (pin.get("source_url") or "").rstrip("/").casefold()
+                    if repo and repo == (e.get("source_url") or "").rstrip("/").casefold():
+                        carry_first_publication((e, pin), (pin,))
                 rejected.append({
                     "addonId": e.get("name"),
                     "source": e.get("source"),
@@ -6743,7 +6753,6 @@ def main():
     # 3. Dedupe across sources.
     before_dedupe = list(todo)
     todo = dedupe(todo)
-    carry_first_publication(before_dedupe, todo)
     duplicate_rejections = dedupe_rejections(before_dedupe, todo)
     if duplicate_rejections:
         rejected.extend(duplicate_rejections)
@@ -6916,6 +6925,10 @@ def main():
         results, held = virustotal_gate(
             results, previous if isinstance(previous, list) else [])
         rejected.extend(held)
+
+    # A fresh manifest can correct the ID used to match sibling records.
+    # Apply the dates to the combined catalog and every independent view.
+    carry_first_publication(before_dedupe, (e for e, _digest, _size in results))
 
     # Rewrite pinned variants' download URL to the hosted copy (their original
     # release asset carries the colliding manifest name).

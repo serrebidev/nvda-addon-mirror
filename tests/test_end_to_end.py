@@ -235,11 +235,18 @@ class Scenario:
         ))
         self.forgejo.append(row(
             "ownPinned", own_url, "3.0", source="forgejo_owner",
+            source_url=own_repo, first_published_ms=1600000000000,
+            first_published_url=f"{own_repo}/releases/tag/v2",
             release_history=[mirror.history_record("2.0", "stable", 1600000000000, "Two.")],
         ))
         # An author's release listing knows every release it ever made.
         self.owners[0]["release_history"] = [mirror.history_record(
             "0.9", "stable", 1600000000000, "First release.")]
+        self.owners[0]["first_published_ms"] = 1600000000000
+        self.owners[0]["first_published_url"] = "https://github.com/owner/demo/releases/tag/v0.9"
+        self.owner_catalog_url = BASE + "owner-old.nvda-addon"
+        serve(self.owner_catalog_url, bundle(manifest_text("ownerAddon", "0.9")))
+        self.ru.append(row("ownerAddon", self.owner_catalog_url, "0.9", source="ru"))
 
         # Hashed before names were captured: answers 304 for ever.
         self.stuck = BASE + "stuck.nvda-addon"
@@ -483,6 +490,16 @@ class EndToEndTests(unittest.TestCase):
     def test_a_pin_keeps_the_release_notes_of_the_row_it_replaces(self):
         history = json.loads(self.third.text("history", "ownpinned.json"))
         self.assertEqual([r["version"] for r in history], ["3.0", "2.0"])
+
+    def test_pin_inherits_proven_date_from_its_own_author_history(self):
+        self.assertEqual(1600000000000, self.ids["ownPinned"]["originalPublicationTime"])
+
+    def test_independent_catalog_inherits_first_date_from_an_author_release(self):
+        rows = self.third.text("stores", "ru", "en", "all", "latest.json")
+        [published] = [r for r in json.loads(rows) if r["URL"] == self.s.owner_catalog_url]
+        self.assertEqual(1600000000000, published["originalPublicationTime"])
+        self.assertEqual("https://github.com/owner/demo/releases/tag/v0.9",
+                         published["originalPublicationSource"])
 
     def test_the_official_archive_is_fetched_once_a_day(self):
         url = mirror.OFFICIAL_HISTORY_URL
