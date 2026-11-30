@@ -233,6 +233,53 @@ class SharingSearchTests(unittest.TestCase):
             self.assertEqual([(event, "pending")], applied)
             dialog.filter.assert_not_called()
 
+    def test_scope_choice_sits_beside_search_text(self):
+        plugin, _, ListVM, Dialog = self._makePlugin()
+        made = {}
+
+        class Choice:
+            def SetSelection(self, index):
+                self.index = index
+
+            def GetSelection(self):
+                return self.index
+
+            def Bind(self, event, handler):
+                self.handler = handler
+
+        def makeChoice(parent, choices=None):
+            choice = Choice()
+            choice.choices = choices
+            made["choice"] = choice
+            return choice
+
+        def makeLabel(parent, label):
+            made["label"] = label
+            return object()
+
+        self.wx.StaticText = makeLabel
+        self.wx.Choice = makeChoice
+        row = mock.Mock()
+        dialog = Dialog()
+        dialog._storeVM = types.SimpleNamespace(listVM=ListVM({}))
+        dialog.searchFilterCtrl = types.SimpleNamespace(
+            GetContainingSizer=lambda: row, GetValue=lambda: "",
+        )
+
+        class Sizer:
+            def addLabeledControl(self, **kwargs):
+                raise AssertionError("scope must not use the below-the-row helper")
+
+        with self._context(), mock.patch.object(builtins, "_", lambda text: text, create=True):
+            plugin._enableSharingAndScopedSearch()
+            dialog._createFilterControls(Sizer())
+        # Label and choice join the search row, not a separate row.
+        self.assertEqual(2, row.Add.call_count)
+        self.assertEqual("Search &field:", made["label"])
+        self.assertIs(made["choice"], dialog._serrebiSearchScopeCtrl)
+        self.assertEqual(6, len(made["choice"].choices))
+        self.assertEqual(0, made["choice"].GetSelection())
+
     def test_scope_and_close_callbacks_do_not_retain_destroyed_store(self):
         plugin, _, ListVM, Dialog = self._makePlugin()
 

@@ -592,12 +592,26 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				identifier = _("Add-on ID")
 				# Translators: Searches the add-on's upstream catalog or release source.
 				source = _("Source")
-				dialog._serrebiSearchScopeCtrl = helper.addLabeledControl(
+				choices = [allText, title, author, description, identifier, source]
+				search = getattr(dialog, "searchFilterCtrl", None)
+				sizerOf = getattr(search, "GetContainingSizer", None)
+				row = sizerOf() if callable(sizerOf) else None
+				if row is not None:
+					# Beside the search text, in the same row. wx tabs into
+					# the choice right after the text.
 					# Translators: Label for the explicit field used by Add-on Store search.
-					labelText=_("Search &field:"),
-					wxCtrlClass=wx.Choice,
-					choices=[allText, title, author, description, identifier, source],
-				)
+					row.Add(wx.StaticText(dialog, label=_("Search &field:")),
+							flag=wx.LEFT | wx.ALIGN_CENTER_VERTICAL, border=10)
+					dialog._serrebiSearchScopeCtrl = wx.Choice(dialog, choices=choices)
+					row.Add(dialog._serrebiSearchScopeCtrl,
+							flag=wx.LEFT | wx.ALIGN_CENTER_VERTICAL, border=5)
+				else:
+					dialog._serrebiSearchScopeCtrl = helper.addLabeledControl(
+						# Translators: Label for the explicit field used by Add-on Store search.
+						labelText=_("Search &field:"),
+						wxCtrlClass=wx.Choice,
+						choices=choices,
+					)
 				dialog._serrebiSearchScopeCtrl.SetSelection(0)
 				dialogRef = weakref.ref(dialog)
 				def onScopeChange(evt):

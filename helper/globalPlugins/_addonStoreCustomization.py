@@ -488,9 +488,7 @@ class CustomizationFeature:
 
 
 	def stageSort(self, dialog, key, event=None):
-		if _setting("sortOnEnter", False) is True and not (
-			event is not None and hasattr(event, "GetColumn") and hasattr(dialog, "_serrebiFilterHolder")
-		):
+		if _setting("sortOnEnter", False) is True:
 			dialog._serrebiPendingSort = key
 			keys = [entry[0] for entry in dialog._serrebiSortEntries]
 			if key in keys:
@@ -591,7 +589,9 @@ class CustomizationFeature:
 			return
 		button = wx.Button(dialog, label=_("Store settin&gs..."))
 		sizer.Add(button, flag=wx.LEFT, border=10)
-		button.MoveAfterInTabOrder(anchor)
+		# Tab after the last footer button so the sizer order and the tab
+		# order match; the browsing feature already chained these.
+		button.MoveAfterInTabOrder(sizer.GetItem(sizer.GetItemCount() - 2).GetWindow())
 		def openSettings(event):
 			import gui
 			from gui import settingsDialogs

@@ -21,6 +21,7 @@ class BrowsingTests(unittest.TestCase):
         wx.CallAfter = lambda callback, *args: callback(*args)
         wx.EVT_BUTTON = object()
         wx.EVT_UPDATE_UI = object()
+        wx.ID_CLOSE = 1000
         wx.LEFT = 1
         class Button:
             def __init__(self, parent, label):
@@ -439,7 +440,6 @@ class BrowsingTests(unittest.TestCase):
             external = mock.Mock()
             footer = external.GetContainingSizer.return_value
             footer.GetItemCount.return_value = 2
-            settings = footer.GetItem.return_value.GetWindow.return_value
             dialog.externalInstallButton = external
             dialog.addonListTabs = mock.Mock()
             label = self.module.wx.StaticText()
@@ -448,41 +448,37 @@ class BrowsingTests(unittest.TestCase):
             search.GetPrevSibling.return_value = label
             dialog.searchFilterCtrl = search
             dialog.addonListView = mock.Mock()
-            dialog.addonListView.GetSelectedItemCount.return_value = 1
-            store.listVM.getSelection = mock.Mock(return_value=object())
-            action = mock.Mock(displayName="&Update")
-            action._validCheck.return_value = True
-            store.actionVMList = [action]
             details = mock.Mock()
-            details.contents.GetChildren.return_value = [mock.Mock()]
-            details.contents.GetChildren.return_value[0].GetWindow.return_value = details.actionsButton
             dialog.addonDetailsView = details
+            for name in ("columnFilterCtrl", "channelFilterCtrl",
+                         "includeIncompatibleCtrl", "enabledFilterCtrl"):
+                setattr(dialog, name, mock.Mock())
+            closeButton = mock.Mock()
+            dialog.FindWindowById = mock.Mock(return_value=closeButton)
             dialog.Layout = mock.Mock()
             plugin._storeWebsite = lambda key: "https://example.invalid"
             with mock.patch.object(builtins, "_", lambda text: text, create=True):
                 Dialog.__init__(dialog)
+            # One linear chain: tabs, search, list, details, native filters,
+            # footer buttons, Close last. The description follows the list.
             label.MoveAfterInTabOrder.assert_called_once_with(dialog.addonListTabs)
             dialog.searchFilterCtrl.MoveAfterInTabOrder.assert_called_once_with(label)
             dialog.addonListView.MoveAfterInTabOrder.assert_called_once_with(dialog.searchFilterCtrl)
-            details.MoveAfterInTabOrder.assert_called_once_with(
-                [call.args[0] for call in footer.Add.call_args_list][1])
-            primary = details.contents.Insert.call_args.args[1]
-            self.assertIs(details.descriptionTextCtrl, primary.tabAnchor)
-            event = mock.Mock()
-            primary.handlers[self.module.wx.EVT_UPDATE_UI](event)
-            event.SetText.assert_called_once_with("Update")
-            primary.handlers[self.module.wx.EVT_BUTTON](None)
-            action.actionHandler.assert_called_once_with(store.listVM.getSelection.return_value)
-            dialog.addonListView.GetSelectedItemCount.return_value = 2
-            primary.handlers[self.module.wx.EVT_BUTTON](None)
-            self.assertEqual(1, action.actionHandler.call_count)
-            del primary
-            details.contents.Insert.reset_mock()
+            details.MoveAfterInTabOrder.assert_called_once_with(dialog.addonListView)
+            dialog.columnFilterCtrl.MoveAfterInTabOrder.assert_called_once_with(details)
+            dialog.channelFilterCtrl.MoveAfterInTabOrder.assert_called_once_with(
+                dialog.columnFilterCtrl)
+            dialog.includeIncompatibleCtrl.MoveAfterInTabOrder.assert_called_once_with(
+                dialog.channelFilterCtrl)
+            dialog.enabledFilterCtrl.MoveAfterInTabOrder.assert_called_once_with(
+                dialog.includeIncompatibleCtrl)
+            external.MoveAfterInTabOrder.assert_called_once_with(dialog.enabledFilterCtrl)
             source, web = [call.args[0] for call in footer.Add.call_args_list]
-            self.assertEqual("Add-on &filters...", source.label)
+            self.assertEqual("Filter so&urces...", source.label)
             self.assertEqual("View store on &web", web.label)
-            self.assertIs(dialog.addonListView, source.tabAnchor)
+            self.assertIs(external, source.tabAnchor)
             self.assertIs(source, web.tabAnchor)
+            closeButton.MoveAfterInTabOrder.assert_called_once_with(web)
             dialogRef = weakref.ref(dialog)
             handler = source.handler
             del dialog

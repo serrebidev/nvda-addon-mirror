@@ -1,6 +1,5 @@
 """Store-separated browsing memory, source filtering and spoken column order."""
 
-import builtins
 import importlib
 import json
 import weakref
@@ -138,32 +137,11 @@ def _tabName(dialog: Any) -> str:
 	return logical() if callable(logical) else dialog._storeVM._filteredStatusKey.name
 
 
-class AddonFilterDialog(wx.Dialog):
+class SourceFilterDialog(wx.Dialog):
 	def __init__(self, parent: Any, viewModel: Any):
-		# Translators: Dialog for sorting and filtering add-ons.
-		super().__init__(parent, title=_("Add-on filters"))
+		# Translators: Dialog for choosing which catalog sources to display.
+		super().__init__(parent, title=_("Filter add-on sources"))
 		sizer = wx.BoxSizer(wx.VERTICAL)
-		self.choices = []
-		for name, label in (
-			("columnFilterCtrl", _("Sort by colu&mn:")),
-			("channelFilterCtrl", _("Cha&nnel:")),
-			("enabledFilterCtrl", _("Ena&bled/disabled:")),
-		):
-			original = getattr(parent, name)
-			caption = wx.StaticText(self, label=label)
-			sizer.Add(caption, flag=wx.LEFT | wx.TOP, border=8)
-			choice = wx.Choice(self, choices=original.GetStrings())
-			choice.SetSelection(original.GetSelection())
-			choice.Enable(original.IsEnabled())
-			choice.Show(original.IsShown())
-			caption.Show(original.IsShown())
-			sizer.Add(choice, flag=wx.EXPAND | wx.LEFT | wx.RIGHT, border=8)
-			self.choices.append((name, choice))
-		self.incompatible = wx.CheckBox(self, label=_("Include &incompatible add-ons"))
-		self.incompatible.SetValue(parent.includeIncompatibleCtrl.GetValue())
-		self.incompatible.Enable(parent.includeIncompatibleCtrl.IsEnabled())
-		self.incompatible.Show(parent.includeIncompatibleCtrl.IsShown())
-		sizer.Add(self.incompatible, flag=wx.ALL, border=8)
 		# Translators: Source filter for add-ons without catalog provenance.
 		labels = {_UNKNOWN_SOURCE: _("Unknown source")}
 		for item in viewModel._addons.values():
@@ -393,23 +371,36 @@ def enable(plugin: Any, settingsPanel: Any) -> None:
 			if isinstance(label, wx.StaticText):
 				label.MoveAfterInTabOrder(tabs)
 				search.MoveAfterInTabOrder(label)
-				dialog.addonListView.MoveAfterInTabOrder(search)
+				# The search-field choice belongs with the text it refines:
+				# search, its field, then the list. Chaining the list after
+				# the choice keeps the description next to the list below.
+				scope = getattr(dialog, "_serrebiSearchScopeCtrl", None)
+				if scope is not None:
+					scope.MoveAfterInTabOrder(search)
+					dialog.addonListView.MoveAfterInTabOrder(scope)
+				else:
+					dialog.addonListView.MoveAfterInTabOrder(search)
 		details = getattr(dialog, "addonDetailsView", None)
-		if details is not None:
-			addPrimaryAction(dialog, details)
-		if hasattr(dialog, "includeIncompatibleCtrl"):
-			holder = wx.Panel(dialog)
-			holder.Hide()
-			for control in (dialog.columnFilterCtrl, dialog.channelFilterCtrl,
-							dialog.enabledFilterCtrl, dialog.includeIncompatibleCtrl):
-				label = control.GetPrevSibling()
-				if control is not dialog.includeIncompatibleCtrl and isinstance(label, wx.StaticText):
-					label.GetContainingSizer().Detach(label)
-					label.Destroy()
-				control.GetContainingSizer().Detach(control)
-				control.Reparent(holder)
-			dialog._serrebiFilterHolder = holder
-		addStoreButtons(dialog)
+		listView = getattr(dialog, "addonListView", None)
+		if details is not None and listView is not None:
+			# Details follow the list as one block: the native internal
+			# order (description, Actions, other details) is already the
+			# reading order, so moving the panel keeps them adjacent to
+			# the list instead of behind the footer buttons.
+			details.MoveAfterInTabOrder(listView)
+		# The native filter controls stay where NVDA puts them and keep
+		# their master order after the details. wx skips whichever of
+		# them the current tab hides.
+		anchor = details if details is not None else listView
+		if anchor is not None:
+			for control in (getattr(dialog, "columnFilterCtrl", None),
+							getattr(dialog, "channelFilterCtrl", None),
+							getattr(dialog, "includeIncompatibleCtrl", None),
+							getattr(dialog, "enabledFilterCtrl", None)):
+				if control is not None:
+					control.MoveAfterInTabOrder(anchor)
+					anchor = control
+		addStoreButtons(dialog, anchor)
 		dialogs.add(dialog)
 		dialog._storeVM.listVM._serrebiBrowsingDialogRef = dialogRef
 
@@ -597,31 +588,35 @@ def enable(plugin: Any, settingsPanel: Any) -> None:
 		if hasattr(parent, "columnFilterCtrl"):
 			parent.columnFilterCtrl.SetSelection(_sortFields(vm).index(field) * 2 + reverse)
 
-	def addStoreButtons(dialog):
+	def addStoreButtons(dialog, anchor):
 		externalInstall = getattr(dialog, "externalInstallButton", None)
 		sizer = externalInstall.GetContainingSizer() if externalInstall is not None else None
 		if sizer is None:
 			return
-		anchor = sizer.GetItem(sizer.GetItemCount() - 1).GetWindow()
-		# Translators: Opens the dialog for sorting and filtering add-ons.
-		button = wx.Button(dialog, label=_("Add-on &filters..."))
+		# The footer starts with the native external-install button; the
+		# store buttons follow it in sizer order, and Close stays last.
+		# Later features append their own footer buttons after the last
+		# one, so Close only needs to stay after this feature's buttons.
+		externalInstall.MoveAfterInTabOrder(anchor)
+		anchor = externalInstall
+		# Translators: Opens the dialog for choosing which catalog sources to display.
+		button = wx.Button(dialog, label=_("Filter so&urces..."))
 		sizer.Add(button, flag=wx.LEFT, border=10)
-		# Keep the filters next to the list: tab goes search, list, filters,
-		# then the details pane, instead of crossing the empty details pane
-		# to reach the filters at the end of the dialog.
-		button.MoveAfterInTabOrder(getattr(dialog, "addonListView", anchor))
+		button.MoveAfterInTabOrder(anchor)
+		anchor = button
 		websiteFor = getattr(plugin, "_storeWebsite", None)
 		website = websiteFor(keyFor(dialog)) if websiteFor is not None else None
-		lastButton = button
 		if website:
 			webButton = wx.Button(dialog, label=_("View store on &web"))
 			sizer.Add(webButton, flag=wx.LEFT, border=10)
-			webButton.MoveAfterInTabOrder(button)
-			lastButton = webButton
+			webButton.MoveAfterInTabOrder(anchor)
 			webButton.Bind(wx.EVT_BUTTON, lambda evt: wx.LaunchDefaultBrowser(website))
-		details = getattr(dialog, "addonDetailsView", None)
-		if details is not None:
-			details.MoveAfterInTabOrder(lastButton)
+			anchor = webButton
+		close = getattr(dialog, "FindWindowById", None)
+		if callable(close):
+			close = close(wx.ID_CLOSE)
+			if close is not None:
+				close.MoveAfterInTabOrder(anchor)
 		dialog.Layout()
 		dialogRef = weakref.ref(dialog)
 		def choose(evt):
@@ -630,7 +625,7 @@ def enable(plugin: Any, settingsPanel: Any) -> None:
 			dialog = dialogRef()
 			if dialog is None or not dialog:
 				return
-			with AddonFilterDialog(dialog, dialog._storeVM.listVM) as chooser:
+			with SourceFilterDialog(dialog, dialog._storeVM.listVM) as chooser:
 				if chooser.ShowModal() == wx.ID_OK:
 					vm = dialog._storeVM.listVM
 					vm._serrebiPendingSelection = None
@@ -638,61 +633,8 @@ def enable(plugin: Any, settingsPanel: Any) -> None:
 						key for index, key in enumerate(chooser.keys) if chooser.list.IsChecked(index)
 						}
 					vm.applyFilter(vm._filterString or "")
-					for name, choice in chooser.choices:
-						original = getattr(dialog, name)
-						selection = choice.GetSelection()
-						if not choice.IsShown() or not choice.IsEnabled() or selection == original.GetSelection():
-							continue
-						original.SetSelection(selection)
-						if name == "channelFilterCtrl":
-							dialog.onChannelFilterChange(None)
-						elif name == "enabledFilterCtrl":
-							dialog.onEnabledFilterChange(None)
-						else:
-							event = wx.CommandEvent(wx.EVT_CHOICE.typeId)
-							event.SetInt(selection)
-							dialog.onColumnFilterChange(event)
-							applySort = getattr(dialog, "_serrebiCommitSort", None)
-							if applySort is not None:
-								applySort()
-					original = dialog.includeIncompatibleCtrl
-					if chooser.incompatible.IsShown() and chooser.incompatible.IsEnabled() and chooser.incompatible.GetValue() != original.GetValue():
-						original.SetValue(chooser.incompatible.GetValue())
-						dialog.onIncompatibleFilterChange(None)
 					save(dialog)
 		button.Bind(wx.EVT_BUTTON, choose)
-
-	def addPrimaryAction(dialog, details):
-		translate = getattr(builtins, "pgettext", lambda context, text: text)
-		primaryNames = {translate("addonStore", label) for label in ("&Install", "&Update", "&Update (and enable)")}
-		button = wx.Button(details.contentsPanel, label=_("Install"))
-		button.Disable()
-		index = next(i for i, item in enumerate(details.contents.GetChildren())
-			if item.GetWindow() == details.actionsButton)
-		details.contents.Insert(index, button)
-		button.MoveAfterInTabOrder(details.descriptionTextCtrl)
-		dialogRef = weakref.ref(dialog)
-		def selectedAction():
-			dialog = dialogRef()
-			if dialog is None or not dialog:
-				return None, None
-			store = dialog._storeVM
-			item = store.listVM.getSelection()
-			if item is None or dialog.addonListView.GetSelectedItemCount() != 1:
-				return None, item
-			return next((action for action in store.actionVMList
-				if action.displayName in primaryNames and action._validCheck(item)), None), item
-		def update(event):
-			action, _item = selectedAction()
-			event.Enable(action is not None)
-			if action is not None:
-				event.SetText(action.displayName.replace("&", ""))
-		def activate(event):
-			action, item = selectedAction()
-			if action is not None and not _isSecure():
-				action.actionHandler(item)
-		button.Bind(wx.EVT_UPDATE_UI, update)
-		button.Bind(wx.EVT_BUTTON, activate)
 
 	def makeSettings(panel, sizer):
 		originalSettings(panel, sizer)
