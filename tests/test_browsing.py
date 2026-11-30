@@ -17,6 +17,7 @@ class BrowsingTests(unittest.TestCase):
     def setUp(self):
         wx = types.ModuleType("wx")
         wx.Dialog = object
+        wx.StaticText = type("StaticText", (), {})
         wx.CallAfter = lambda callback, *args: callback(*args)
         wx.EVT_BUTTON = object()
         wx.LEFT = 1
@@ -434,10 +435,20 @@ class BrowsingTests(unittest.TestCase):
             footer.GetItemCount.return_value = 2
             settings = footer.GetItem.return_value.GetWindow.return_value
             dialog.externalInstallButton = external
+            dialog.addonListTabs = mock.Mock()
+            label = self.module.wx.StaticText()
+            label.MoveAfterInTabOrder = mock.Mock()
+            search = mock.Mock()
+            search.GetPrevSibling.return_value = label
+            dialog.searchFilterCtrl = search
+            dialog.addonListView = mock.Mock()
             dialog.Layout = mock.Mock()
             plugin._storeWebsite = lambda key: "https://example.invalid"
             with mock.patch.object(builtins, "_", lambda text: text, create=True):
                 Dialog.__init__(dialog)
+            label.MoveAfterInTabOrder.assert_called_once_with(dialog.addonListTabs)
+            dialog.searchFilterCtrl.MoveAfterInTabOrder.assert_called_once_with(label)
+            dialog.addonListView.MoveAfterInTabOrder.assert_called_once_with(dialog.searchFilterCtrl)
             source, web = [call.args[0] for call in footer.Add.call_args_list]
             self.assertEqual("Filter so&urces...", source.label)
             self.assertEqual("View store on &web", web.label)

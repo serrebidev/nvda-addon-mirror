@@ -363,6 +363,15 @@ def enable(plugin: Any, settingsPanel: Any) -> None:
 			name = states.get(key, {}).get("lastTab") if _getSetting("rememberTab") else None
 			kwargs["openToTab"] = resolver(name)
 		originalInit(dialog, *args, **kwargs)
+		tabs = getattr(dialog, "addonListTabs", None)
+		if tabs is not None:
+			search = dialog.searchFilterCtrl
+			# Keep the native Search label immediately before its text control.
+			label = search.GetPrevSibling()
+			if isinstance(label, wx.StaticText):
+				label.MoveAfterInTabOrder(tabs)
+				search.MoveAfterInTabOrder(label)
+				dialog.addonListView.MoveAfterInTabOrder(search)
 		addStoreButtons(dialog)
 		dialogs.add(dialog)
 		dialog._storeVM.listVM._serrebiBrowsingDialogRef = dialogRef
