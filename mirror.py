@@ -2598,6 +2598,147 @@ def carry_first_publication(before, after):
             entry["first_published_ms"], entry["first_published_url"] = found
 
 
+# ---- Extra first-publication proof (issue #110) ---------------------------
+# Brandon approved two extra proof sources on 2026-11-30 for rows the owner
+# listings never dated: the source repository's own release listing (the
+# RU/BestMidi case) and the earliest NV Access store submission (the store
+# case). Both keep the whole-history standard: a listing that fills its page
+# may hide older releases and proves nothing.
+
+EXTRA_PROOF_CACHE_FILE = "firstPublicationProofs.json"
+#: Source-repo proofs fetched per build, further capped by the first-time
+#: budget above the GitHub quota reserve.
+EXTRA_PROOF_FETCH_BUDGET = 40
+EXTRA_PROOF_NEGATIVE_RETRY_SECONDS = 30 * 24 * 3600
+
+
+def _source_repo(url):
+    """(host, "owner/repo") for a GitHub/Forgejo repository URL, else None."""
+    match = re.match(
+        r"https?://(github\.com|git\.serrebiradio\.com)/([^/]+)/([^/#?]+)",
+        url or "",
+    )
+    if not match:
+        return None
+    host = "github" if match.group(1) == "github.com" else "forgejo"
+    repo = f"{match.group(2)}/{match.group(3)}".removesuffix(".git")
+    return host, repo
+
+
+def _repo_first_release(host, repo):
+    """Earliest (ms, URL) proven by the repo's whole release listing."""
+    if host == "github":
+        page = GITHUB_RELEASE_PAGE
+        releases = _github_json(
+            f"{GITHUB_API}/repos/{repo}/releases?per_page={page}")
+    else:
+        page = FORGEJO_RELEASE_PAGE
+        headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
+        if FORGEJO_TOKEN:
+            headers["Authorization"] = f"token {FORGEJO_TOKEN}"
+        releases = http_get_json(
+            f"{FORGEJO_API}/repos/{repo}/releases?limit={page}",
+            headers=headers)
+    if not isinstance(releases, list):
+        return None
+    dated = [
+        (parse_iso8601_to_ms(published), url)
+        for published, url in _first_releases(releases, page).values()
+    ]
+    dated = [item for item in dated if item[0]]
+    return min(dated) if dated else None
+
+
+def _store_first_submission(out_dir, addon_id):
+    """Earliest date in the published history file, as (ms, URL).
+
+    Only called for rows the official store won: every record in their
+    history file is an NV Access submission (the catalog row's own
+    submissionTime or the datastore archive's), so the earliest is the
+    add-on's first store submission.
+    """
+    records = load_json_list(os.path.join(
+        out_dir, HISTORY_DIR, (addon_id or "").casefold() + ".json"))
+    dated = [record for record in records if record.get("date")]
+    if not dated:
+        return None
+    first = min(dated, key=lambda record: record["date"])
+    url = first.get("url") or ""
+    if not url.startswith("https://"):
+        return None
+    return first["date"], url
+
+
+def apply_extra_first_publication(entries, out_dir, now=None):
+    """Date rows the owner listings left undated, from the approved proofs.
+
+    Proofs are cached in the output directory: a first publication never
+    changes, so a proven repo is never fetched again; a repo that proved
+    nothing is retried monthly. GitHub fetches stay inside the first-time
+    budget above the quota reserve and are paced like every GitHub call.
+    """
+    now = time.time() if now is None else now
+    entries = list(entries)
+    missing = [entry for entry in entries if not entry.get("first_published_ms")]
+    if not missing:
+        return
+    for entry in missing:
+        if entry.get("source") == "official":
+            proof = _store_first_submission(out_dir, entry.get("name") or "")
+            if proof:
+                entry["first_published_ms"], entry["first_published_url"] = proof
+    cache_path = os.path.join(out_dir, EXTRA_PROOF_CACHE_FILE)
+    cache = load_json_cache(cache_path)
+    budget = min(EXTRA_PROOF_FETCH_BUDGET, _github_first_time_budget())
+    changed = False
+    for entry in missing:
+        if entry.get("first_published_ms"):
+            continue
+        parsed = _source_repo(entry.get("source_url") or "")
+        if not parsed:
+            continue
+        host, repo = parsed
+        key = f"{host}:{repo.casefold()}"
+        hit = cache.get(key)
+        stale_negative = (
+            hit is not None and not hit.get("ms")
+            and now - hit.get("checked", 0) > EXTRA_PROOF_NEGATIVE_RETRY_SECONDS
+        )
+        if hit is None or stale_negative:
+            if host == "github":
+                if budget <= 0:
+                    continue
+                budget -= 1
+            try:
+                proof = _repo_first_release(host, repo)
+            except HTTPError as exc:
+                exc.close()
+                if exc.code != 404:
+                    log(f"first-publication proof for {repo}: HTTP {exc.code}; "
+                        "retrying next build")
+                    continue
+                proof = None
+            except Exception as exc:  # noqa: BLE001 - one repo must not fail the build
+                log(f"first-publication proof for {repo}: {exc}; retrying next build")
+                continue
+            cache[key] = (
+                {"ms": proof[0], "url": proof[1]} if proof else {"checked": now}
+            )
+            hit = cache[key]
+            changed = True
+        if hit.get("ms"):
+            entry["first_published_ms"] = hit["ms"]
+            entry["first_published_url"] = hit["url"]
+    if changed:
+        os.makedirs(out_dir, exist_ok=True)
+        with open(cache_path, "w", encoding="utf-8") as f:
+            json.dump(cache, f)
+    dated = sum(1 for entry in missing if entry.get("first_published_ms"))
+    if dated:
+        log(f"First publication: {dated} more add-ons dated from approved "
+            "extra proofs (issue #110)")
+
+
 # ---- Version history ------------------------------------------------------
 # history/{addonid}.json lists an add-on's earlier versions and their notes,
 # for the helper's "Previous versions" dialog. One file per add-on, not part
@@ -6929,6 +7070,11 @@ def main():
     # A fresh manifest can correct the ID used to match sibling records.
     # Apply the dates to the combined catalog and every independent view.
     carry_first_publication(before_dedupe, (e for e, _digest, _size in results))
+
+    # Rows still undated get the two proof sources Brandon approved for
+    # issue #110: their source repo's own listing, or (for store rows) the
+    # earliest NV Access submission in the published history file.
+    apply_extra_first_publication((e for e, _digest, _size in results), args.out)
 
     # Rewrite pinned variants' download URL to the hosted copy (their original
     # release asset carries the colliding manifest name).

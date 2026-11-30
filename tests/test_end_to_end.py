@@ -199,6 +199,27 @@ class Scenario:
             _patched_bytes=fork,
         ))
 
+        # Issue #110's approved extra proof: an undated row's source repo
+        # listing may be fetched once. Model both repos' listings.
+        serve(
+            "https://api.github.com/repos/nvdajp/nvdajp/releases?per_page=100",
+            json.dumps([{
+                "published_at": "2020-01-02T00:00:00Z",
+                "html_url": "https://github.com/nvdajp/nvdajp/releases/tag/v1",
+                "tag_name": "v1",
+                "assets": [{"name": "japanAddon-1.0.nvda-addon"}],
+            }]).encode(),
+        )
+        serve(
+            "https://api.github.com/repos/forkOwner/shared/releases?per_page=100",
+            json.dumps([{
+                "published_at": "2020-03-04T00:00:00Z",
+                "html_url": "https://github.com/forkOwner/shared/releases/tag/v1",
+                "tag_name": "v1",
+                "assets": [{"name": "shared-1.0.nvda-addon"}],
+            }]).encode(),
+        )
+
         # The report that started this: BestMidi's display name as the ID, a
         # 40 MB bundle over the capture limit, and a beta row for the release
         # the official store carries as stable.

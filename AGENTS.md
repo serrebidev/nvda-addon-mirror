@@ -144,6 +144,15 @@ a wrong date. Never page further or guess from repo `created_at`: the
 official store's `submissionTime` is the listed version's date, not the first.
 `_needs_release_history()` forces one full listing per cached repo, once.
 
+Two extra proofs are approved (owner, 2026-11-30, issue #110) for rows the
+owner listings never dated, applied by `apply_extra_first_publication()`:
+a row's own source repository listing (same whole-page standard, fetched
+once per repo inside the first-time quota budget and cached in
+`public/firstPublicationProofs.json`), and, for rows the official store
+won, the earliest date in the published history file — every record there
+is an NV Access submission, so the earliest is the first store submission.
+Nothing else counts: no repo `created_at`, no mirror-first-seen dates.
+
 ## Version history files are their own cache
 
 `public/history/{addonid}.json` feeds the helper's Previous versions dialog
