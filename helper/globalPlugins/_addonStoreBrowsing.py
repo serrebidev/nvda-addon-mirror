@@ -169,6 +169,39 @@ class SourceFilterDialog(wx.Dialog):
 		self.SetSizerAndFit(sizer)
 
 
+def _tabThroughStore(dialog, event):
+	if (event.GetKeyCode() != wx.WXK_TAB or event.ControlDown()
+			or event.AltDown() or event.MetaDown()):
+		event.Skip()
+		return
+	# On Windows, notebook and nested panel navigation can use native HWND
+	# order instead of wx's child list. Use the same sequence in both directions.
+	details = getattr(dialog, "addonDetailsView", None)
+	stops = [
+		dialog.addonListTabs,
+		dialog.searchFilterCtrl,
+		getattr(dialog, "_serrebiSearchScopeCtrl", None),
+		dialog.addonListView,
+		getattr(details, "descriptionTextCtrl", None),
+		getattr(details, "actionsButton", None),
+		getattr(details, "otherDetailsTextCtrl", None),
+		dialog.columnFilterCtrl,
+		dialog.channelFilterCtrl,
+		dialog.includeIncompatibleCtrl,
+		dialog.enabledFilterCtrl,
+	]
+	footer = dialog.externalInstallButton.GetContainingSizer()
+	stops.extend(item.GetWindow() for item in footer.GetChildren())
+	stops.append(dialog.FindWindowById(wx.ID_CLOSE))
+	stops = [stop for stop in stops if stop and stop.IsShownOnScreen() and stop.IsEnabled()]
+	focus = wx.Window.FindFocus()
+	if focus not in stops:
+		event.Skip()
+		return
+	step = -1 if event.ShiftDown() else 1
+	stops[(stops.index(focus) + step) % len(stops)].SetFocusFromKbd()
+
+
 def enable(plugin: Any, settingsPanel: Any) -> None:
 	if _isSecure():
 		return
@@ -363,44 +396,15 @@ def enable(plugin: Any, settingsPanel: Any) -> None:
 			name = states.get(key, {}).get("lastTab") if _getSetting("rememberTab") else None
 			kwargs["openToTab"] = resolver(name)
 		originalInit(dialog, *args, **kwargs)
-		tabs = getattr(dialog, "addonListTabs", None)
-		if tabs is not None:
-			search = dialog.searchFilterCtrl
-			# Keep the native Search label immediately before its text control.
-			label = search.GetPrevSibling()
-			if isinstance(label, wx.StaticText):
-				label.MoveAfterInTabOrder(tabs)
-				search.MoveAfterInTabOrder(label)
-				# The search-field choice belongs with the text it refines:
-				# search, its field, then the list. Chaining the list after
-				# the choice keeps the description next to the list below.
-				scope = getattr(dialog, "_serrebiSearchScopeCtrl", None)
-				if scope is not None:
-					scope.MoveAfterInTabOrder(search)
-					dialog.addonListView.MoveAfterInTabOrder(scope)
+		addStoreButtons(dialog)
+		if getattr(dialog, "addonListTabs", None) is not None:
+			def navigate(event):
+				current = dialogRef()
+				if current is not None:
+					_tabThroughStore(current, event)
 				else:
-					dialog.addonListView.MoveAfterInTabOrder(search)
-		details = getattr(dialog, "addonDetailsView", None)
-		listView = getattr(dialog, "addonListView", None)
-		if details is not None and listView is not None:
-			# Details follow the list as one block: the native internal
-			# order (description, Actions, other details) is already the
-			# reading order, so moving the panel keeps them adjacent to
-			# the list instead of behind the footer buttons.
-			details.MoveAfterInTabOrder(listView)
-		# The native filter controls stay where NVDA puts them and keep
-		# their master order after the details. wx skips whichever of
-		# them the current tab hides.
-		anchor = details if details is not None else listView
-		if anchor is not None:
-			for control in (getattr(dialog, "columnFilterCtrl", None),
-							getattr(dialog, "channelFilterCtrl", None),
-							getattr(dialog, "includeIncompatibleCtrl", None),
-							getattr(dialog, "enabledFilterCtrl", None)):
-				if control is not None:
-					control.MoveAfterInTabOrder(anchor)
-					anchor = control
-		addStoreButtons(dialog, anchor)
+					event.Skip()
+			dialog.Bind(wx.EVT_CHAR_HOOK, navigate)
 		dialogs.add(dialog)
 		dialog._storeVM.listVM._serrebiBrowsingDialogRef = dialogRef
 
@@ -588,35 +592,20 @@ def enable(plugin: Any, settingsPanel: Any) -> None:
 		if hasattr(parent, "columnFilterCtrl"):
 			parent.columnFilterCtrl.SetSelection(_sortFields(vm).index(field) * 2 + reverse)
 
-	def addStoreButtons(dialog, anchor):
+	def addStoreButtons(dialog):
 		externalInstall = getattr(dialog, "externalInstallButton", None)
 		sizer = externalInstall.GetContainingSizer() if externalInstall is not None else None
 		if sizer is None:
 			return
-		# The footer starts with the native external-install button; the
-		# store buttons follow it in sizer order, and Close stays last.
-		# Later features append their own footer buttons after the last
-		# one, so Close only needs to stay after this feature's buttons.
-		externalInstall.MoveAfterInTabOrder(anchor)
-		anchor = externalInstall
 		# Translators: Opens the dialog for choosing which catalog sources to display.
 		button = wx.Button(dialog, label=_("Filter so&urces..."))
 		sizer.Add(button, flag=wx.LEFT, border=10)
-		button.MoveAfterInTabOrder(anchor)
-		anchor = button
 		websiteFor = getattr(plugin, "_storeWebsite", None)
 		website = websiteFor(keyFor(dialog)) if websiteFor is not None else None
 		if website:
 			webButton = wx.Button(dialog, label=_("View store on &web"))
 			sizer.Add(webButton, flag=wx.LEFT, border=10)
-			webButton.MoveAfterInTabOrder(anchor)
 			webButton.Bind(wx.EVT_BUTTON, lambda evt: wx.LaunchDefaultBrowser(website))
-			anchor = webButton
-		close = getattr(dialog, "FindWindowById", None)
-		if callable(close):
-			close = close(wx.ID_CLOSE)
-			if close is not None:
-				close.MoveAfterInTabOrder(anchor)
 		dialog.Layout()
 		dialogRef = weakref.ref(dialog)
 		def choose(evt):

@@ -589,9 +589,6 @@ class CustomizationFeature:
 			return
 		button = wx.Button(dialog, label=_("Store settin&gs..."))
 		sizer.Add(button, flag=wx.LEFT, border=10)
-		# Tab after the last footer button so the sizer order and the tab
-		# order match; the browsing feature already chained these.
-		button.MoveAfterInTabOrder(sizer.GetItem(sizer.GetItemCount() - 2).GetWindow())
 		def openSettings(event):
 			import gui
 			from gui import settingsDialogs

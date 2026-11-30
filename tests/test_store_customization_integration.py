@@ -652,22 +652,16 @@ class StoreCustomizationIntegrationTests(unittest.TestCase):
         items = []
         sizer = types.SimpleNamespace(
             Add=lambda item, **kwargs: items.append(item),
-            GetItemCount=lambda: len(items),
-            GetItem=lambda index: types.SimpleNamespace(
-                GetWindow=lambda: items[index]),
         )
         items.append("external")
         dialog = self._dialog()
         dialog.externalInstallButton = types.SimpleNamespace(GetContainingSizer=lambda: sizer)
         dialog.Layout = lambda: None
-        tabbed = []
         self.wx.Button = lambda *args, **kwargs: types.SimpleNamespace(
             label=kwargs["label"],
-            MoveAfterInTabOrder=lambda other: tabbed.append(other),
             Bind=lambda event, handler: None)
         self.feature.addSettingsButton(dialog, _SettingsPanel)
         self.assertEqual(["Store settin&gs..."], [button.label for button in items[1:]])
-        self.assertEqual(["external"], tabbed)
 
     def test_settings_edits_remain_a_draft_until_panel_save(self):
         self.config.conf["serrebiStore"].update({

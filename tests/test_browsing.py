@@ -20,6 +20,8 @@ class BrowsingTests(unittest.TestCase):
         wx.StaticText = type("StaticText", (), {})
         wx.CallAfter = lambda callback, *args: callback(*args)
         wx.EVT_BUTTON = object()
+        wx.EVT_CHAR_HOOK = object()
+        wx.WXK_TAB = 9
         wx.EVT_UPDATE_UI = object()
         wx.ID_CLOSE = 1000
         wx.LEFT = 1
@@ -36,8 +38,6 @@ class BrowsingTests(unittest.TestCase):
             def Disable(self):
                 pass
 
-            def MoveAfterInTabOrder(self, anchor):
-                self.tabAnchor = anchor
         wx.Button = Button
         handler = types.ModuleType("addonHandler")
         handler.initTranslation = lambda: None
@@ -417,7 +417,7 @@ class BrowsingTests(unittest.TestCase):
             # It still cannot retain the destroyed dialog.
             callback()
 
-    def test_source_filter_button_handler_does_not_keep_store_alive(self):
+    def test_keyboard_traversal_and_source_filter_dialog_lifetime(self):
         modules, plugin, Dialog, ListVM, Settings, Field, Channel, Enabled, Action = self._makeAdapter()
         with mock.patch.dict(sys.modules, modules):
             self.module.enable(plugin, Settings)
@@ -439,46 +439,79 @@ class BrowsingTests(unittest.TestCase):
             dialog._storeVM = store
             external = mock.Mock()
             footer = external.GetContainingSizer.return_value
-            footer.GetItemCount.return_value = 2
             dialog.externalInstallButton = external
             dialog.addonListTabs = mock.Mock()
-            label = self.module.wx.StaticText()
-            label.MoveAfterInTabOrder = mock.Mock()
-            search = mock.Mock()
-            search.GetPrevSibling.return_value = label
-            dialog.searchFilterCtrl = search
+            dialog.searchFilterCtrl = mock.Mock()
+            dialog._serrebiSearchScopeCtrl = mock.Mock()
             dialog.addonListView = mock.Mock()
-            details = mock.Mock()
-            dialog.addonDetailsView = details
+            details = dialog.addonDetailsView = mock.Mock()
             for name in ("columnFilterCtrl", "channelFilterCtrl",
                          "includeIncompatibleCtrl", "enabledFilterCtrl"):
                 setattr(dialog, name, mock.Mock())
             closeButton = mock.Mock()
             dialog.FindWindowById = mock.Mock(return_value=closeButton)
             dialog.Layout = mock.Mock()
+            dialog.Bind = mock.Mock()
             plugin._storeWebsite = lambda key: "https://example.invalid"
             with mock.patch.object(builtins, "_", lambda text: text, create=True):
                 Dialog.__init__(dialog)
-            # One linear chain: tabs, search, list, details, native filters,
-            # footer buttons, Close last. The description follows the list.
-            label.MoveAfterInTabOrder.assert_called_once_with(dialog.addonListTabs)
-            dialog.searchFilterCtrl.MoveAfterInTabOrder.assert_called_once_with(label)
-            dialog.addonListView.MoveAfterInTabOrder.assert_called_once_with(dialog.searchFilterCtrl)
-            details.MoveAfterInTabOrder.assert_called_once_with(dialog.addonListView)
-            dialog.columnFilterCtrl.MoveAfterInTabOrder.assert_called_once_with(details)
-            dialog.channelFilterCtrl.MoveAfterInTabOrder.assert_called_once_with(
-                dialog.columnFilterCtrl)
-            dialog.includeIncompatibleCtrl.MoveAfterInTabOrder.assert_called_once_with(
-                dialog.channelFilterCtrl)
-            dialog.enabledFilterCtrl.MoveAfterInTabOrder.assert_called_once_with(
-                dialog.includeIncompatibleCtrl)
-            external.MoveAfterInTabOrder.assert_called_once_with(dialog.enabledFilterCtrl)
             source, web = [call.args[0] for call in footer.Add.call_args_list]
             self.assertEqual("Filter so&urces...", source.label)
             self.assertEqual("View store on &web", web.label)
-            self.assertIs(external, source.tabAnchor)
-            self.assertIs(source, web.tabAnchor)
-            closeButton.MoveAfterInTabOrder.assert_called_once_with(web)
+            settings = mock.Mock()
+            footer.GetChildren.return_value = [
+                types.SimpleNamespace(GetWindow=lambda button=button: button)
+                for button in (external, source, web, settings)
+            ]
+            order = [
+                dialog.addonListTabs, dialog.searchFilterCtrl, dialog._serrebiSearchScopeCtrl,
+                dialog.addonListView, details.descriptionTextCtrl, details.actionsButton,
+                details.otherDetailsTextCtrl, dialog.columnFilterCtrl, dialog.channelFilterCtrl,
+                dialog.includeIncompatibleCtrl, dialog.enabledFilterCtrl, external,
+                source, web, settings, closeButton,
+            ]
+            focus = dialog.addonListTabs
+            self.module.wx.Window = types.SimpleNamespace(FindFocus=lambda: focus)
+            def setFocus(control):
+                nonlocal focus
+                focus = control
+            for control in order:
+                control.IsShownOnScreen = lambda: True
+                control.IsEnabled = lambda: True
+                control.SetFocusFromKbd = lambda control=control: setFocus(control)
+            handlers = [call.args[1] for call in dialog.Bind.call_args_list
+                        if call.args[0] is self.module.wx.EVT_CHAR_HOOK]
+            self.assertEqual(1, len(handlers))
+            onKey = handlers[0]
+            evt = mock.Mock()
+            evt.GetKeyCode.return_value = self.module.wx.WXK_TAB
+            evt.ControlDown.return_value = evt.AltDown.return_value = evt.MetaDown.return_value = False
+            for reverse in (False, True):
+                evt.ShiftDown.return_value = reverse
+                expected = list(reversed(order[1:])) if reverse else order[1:]
+                for control in [*expected, order[0]]:
+                    onKey(evt)
+                    self.assertIs(control, focus)
+            evt.Skip.assert_not_called()
+
+            # A tab can hide filters or the details panel. Disabled controls
+            # also drop out in both directions without changing the sequence.
+            details.descriptionTextCtrl.IsShownOnScreen = lambda: False
+            details.actionsButton.IsEnabled = lambda: False
+            details.otherDetailsTextCtrl.IsShownOnScreen = lambda: False
+            dialog.includeIncompatibleCtrl.IsShownOnScreen = lambda: False
+            focus = dialog.addonListView
+            evt.ShiftDown.return_value = False
+            onKey(evt)
+            self.assertIs(dialog.columnFilterCtrl, focus)
+            evt.ShiftDown.return_value = True
+            onKey(evt)
+            self.assertIs(dialog.addonListView, focus)
+            evt.ControlDown.return_value = True
+            onKey(evt)
+            evt.Skip.assert_called_once_with()
+            self.assertIs(dialog.addonListView, focus)
+            del focus, order
             dialogRef = weakref.ref(dialog)
             handler = source.handler
             del dialog
