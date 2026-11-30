@@ -1220,6 +1220,7 @@ class GitHubOwnerTests(unittest.TestCase):
                     "_github_search_repository_stamps",
                     return_value={"example/found": "2026-10-16T00:00:00Z"},
                 ),
+                mock.patch.object(mirror, "_github_first_time_budget", return_value=1),
                 mock.patch.object(
                     mirror, "_github_release_asset_state", side_effect=release_state
                 ),
@@ -1585,6 +1586,10 @@ class GitHubOwnerTests(unittest.TestCase):
                         mock.patch.object(
                             mirror, "_github_artifact_candidates",
                             side_effect=artifact_result,
+                        ), \
+                        mock.patch.object(
+                            mirror, "_github_release_asset_state",
+                            return_value=([], {"candidates": []}),
                         ):
                     entries = mirror.fetch_github_owners(config_path, cache_path)
                 with open(cache_path, "r", encoding="utf-8") as cache_file:

@@ -10,7 +10,9 @@ from urllib.parse import urlparse
 
 OFFICIAL = ""
 MIRROR = "https://nvda.serrebiradio.com"
-INDEPENDENT_STORES = tuple(f"{MIRROR}/stores/{source}" for source in ("bestmidi", "ru", "es"))
+INDEPENDENT_STORES = tuple(f"{MIRROR}/stores/{source}" for source in (
+	"bestmidi", "ru", "es", "github_owner", "forgejo_owner", "pinned", "nvda_japan",
+))
 _source = contextvars.ContextVar("serrebiAddonStoreSource", default=None)
 
 

@@ -36,6 +36,18 @@ STORE_BROWSE_TARGETS = {
 	f"{MIRROR_STORE_URL}/stores/bestmidi": ("BestMidi", "https://bestmidi.com/addons/"),
 	f"{MIRROR_STORE_URL}/stores/ru": ("NVDA Add-ons RU", "https://nvda-addons.ru/"),
 	f"{MIRROR_STORE_URL}/stores/es": ("Spanish NVDA add-ons", "https://nvda.es/"),
+	f"{MIRROR_STORE_URL}/stores/github_owner": (
+		"GitHub author releases", "https://github.com/topics/nvda",
+	),
+	f"{MIRROR_STORE_URL}/stores/forgejo_owner": (
+		"Forgejo author releases", "https://git.serrebiradio.com/serrebi",
+	),
+	f"{MIRROR_STORE_URL}/stores/pinned": (
+		"Pinned add-ons", "https://git.serrebiradio.com/serrebi/nvda-addon-mirror/src/branch/main/pinned.json",
+	),
+	f"{MIRROR_STORE_URL}/stores/nvda_japan": (
+		"NVDA Japan", "https://github.com/nvdajp/nvdajp/releases",
+	),
 }
 STORE_SOURCE_KEY = "storeSource"
 MODEL_SOURCE_ATTRIBUTE = "_serrebiStoreSource"
@@ -73,6 +85,13 @@ except ImportError:  # pragma: no cover - only reachable outside NVDA
 class SerrebiStoreSettingsPanel(_SettingsPanelBase):
 	# Translators: The title of the Serrebi Add-on Store settings panel.
 	title = _("Serrebi Add-on Store")
+
+	@classmethod
+	def open(cls, _event):
+		import gui
+		from gui import settingsDialogs
+		popup = getattr(gui.mainFrame, "popupSettingsDialog", None) or gui.mainFrame._popupSettingsDialog
+		popup(settingsDialogs.NVDASettingsDialog, cls)
 
 	def makeSettings(self, settingsSizer):
 		try:
@@ -1371,7 +1390,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			log.warning("Could not remove stale bundle module", exc_info=True)
 
 	def _addToolsMenuItems(self):
-		"""Group the existing store command and the official store in a submenu."""
+		"""Group the store commands and settings in a submenu."""
 		try:
 			import gui
 		except ImportError:
@@ -1401,7 +1420,11 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				continue
 			item = storeMenu.Append(wx.ID_ANY, _("{store}...").format(store=_(name)))
 			sysTrayIcon.Bind(wx.EVT_MENU, lambda evt, url=url: self._browseStore(url), item)
-		# Translators: Tools submenu containing the mirror and official stores.
+		storeMenu.AppendSeparator()
+		# Translators: Opens the Serrebi Add-on Store settings panel.
+		settingsItem = storeMenu.Append(wx.ID_ANY, _("Store settin&gs..."))
+		sysTrayIcon.Bind(wx.EVT_MENU, SerrebiStoreSettingsPanel.open, settingsItem)
+		# Translators: Tools submenu containing the stores and their settings.
 		self._toolsMenuItems = [toolsMenu.AppendSubMenu(storeMenu, _("&Add-on Store"))]
 		self._addBundleMenuItems(toolsMenu, sysTrayIcon)
 		log.info("Grouped Add-on Store items in the Tools menu")

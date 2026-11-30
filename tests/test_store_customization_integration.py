@@ -351,6 +351,10 @@ class _BatchMenu:
 
 
 class _SettingsPanel:
+    @classmethod
+    def open(cls, event):
+        pass
+
     def makeSettings(self, sizer):
         pass
 

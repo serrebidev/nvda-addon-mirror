@@ -163,6 +163,10 @@ class Scenario:
         self.owner_url = BASE + "ownerAddon.nvda-addon"
         serve(self.owner_url, bundle(manifest_text("ownerAddon")))
         self.owners.append(row("Owner Display", self.owner_url, source="github_owner"))
+        self.japan_url = BASE + "japanAddon.nvda-addon"
+        serve(self.japan_url, bundle(manifest_text("japanAddon")))
+        self.owners.append(row("japanAddon", self.japan_url, source="github_owner",
+                               source_url="https://github.com/nvdajp/nvdajp"))
         self.forgejo_url = BASE + "forgejoAddon.nvda-addon"
         serve(self.forgejo_url, bundle(manifest_text("forgejoAddon")))
         self.forgejo.append(row(
@@ -579,6 +583,31 @@ class EndToEndTests(unittest.TestCase):
         self.assertIn(self.s.fork_release, {row["URL"] for row in rows})
         self.assertNotIn(self.s.fork_release, {row["URL"] for row in self.third.rows()})
         self.assertEqual({mirror.STORE_SOURCE_LABELS["ru"]}, {row["storeSource"] for row in rows})
+
+    def test_author_and_pinned_stores_publish_installable_rows(self):
+        for source, expected in (
+            ("github_owner", {self.s.owner_url, self.s.japan_url}),
+            ("forgejo_owner", {self.s.forgejo_url, self.s.claimed}),
+            ("pinned", {self.s.pinned_url, self.s.fork_hosted}),
+            ("nvda_japan", {self.s.japan_url}),
+        ):
+            with self.subTest(source=source):
+                root = ("stores", source)
+                self.assertRegex(json.loads(self.third.text(*root, "cacheHash.json")), r"^[0-9a-f]{64}$")
+                latest = nvda_contract.parse_store_rows(self.third.text(*root, "en", "all", "latest.json"))
+                if source == "nvda_japan":
+                    self.assertEqual(expected, {row["URL"] for row in latest})
+                self.assertLessEqual(expected, {row["URL"] for row in latest})
+                for version in API_VERSIONS:
+                    rows = nvda_contract.parse_store_rows(
+                        self.third.text(*root, "en", "all", f"{version}.json"))
+                    self.assertLessEqual(expected, {row["URL"] for row in rows})
+                    for published in rows:
+                        nvda_contract.install_from_store(
+                            published, self.s.internet.files[published["URL"]]["raw"],
+                            API_TUPLE[version], BACK_COMPAT[version],
+                        )
+        self.assertEqual(1, self.s.internet.count(self.s.japan_url, "full"))
 
     def test_an_author_release_row_gets_its_real_id(self):
         self.assertEqual("ownerAddon", self.third.by_url(self.s.owner_url)[0]["addonId"])

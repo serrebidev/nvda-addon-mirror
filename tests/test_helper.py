@@ -67,6 +67,9 @@ class _FakeMenu:
         self.items.append(item)
         return item
 
+    def AppendSeparator(self):
+        self.items.append(("separator", ""))
+
     def GetMenuItems(self):
         return list(self.items)
 
@@ -720,10 +723,13 @@ class HelperToolsMenuTests(unittest.TestCase):
         self.assertEqual("&Add-on Store", label)
         self.assertEqual(("item", "&Add-on store..."), submenu.items[0])
         self.assertIn("official", submenu.items[1][1].lower())
-        self.assertEqual(["BestMidi...", "NVDA Add-ons RU...", "Spanish NVDA add-ons..."],
-                         [item[1] for item in submenu.items[2:]])
+        self.assertEqual([
+            "BestMidi...", "NVDA Add-ons RU...", "Spanish NVDA add-ons...",
+            "GitHub author releases...", "Forgejo author releases...",
+            "Pinned add-ons...", "NVDA Japan...", "Store settin&gs...",
+        ], [item[1] for item in submenu.items[2:] if item[0] != "separator"])
         binds = gui.mainFrame.sysTrayIcon.binds
-        self.assertEqual(6, len(binds))
+        self.assertEqual(11, len(binds))
         event, _handler, _source = binds[0]
         self.assertIs(self.wx.EVT_MENU, event)
 
@@ -747,9 +753,27 @@ class HelperToolsMenuTests(unittest.TestCase):
         self.assertEqual(
             [(helper.OFFICIAL_STORE_URL, helper.MIRROR_STORE_URL)], opened,
         )
-        _gui.mainFrame.sysTrayIcon.binds[1][1](None)
-        self.assertEqual((f"{helper.MIRROR_STORE_URL}/stores/bestmidi", helper.MIRROR_STORE_URL),
-                         opened[-1])
+        for index, source in enumerate(("bestmidi", "ru", "es", "github_owner",
+                                        "forgejo_owner", "pinned", "nvda_japan"), 1):
+            with self.subTest(source=source):
+                _gui.mainFrame.sysTrayIcon.binds[index][1](None)
+                self.assertEqual((f"{helper.MIRROR_STORE_URL}/stores/{source}", helper.MIRROR_STORE_URL),
+                                 opened[-1])
+
+    def test_menu_settings_command_opens_the_addon_settings_panel(self):
+        helper, _plugin, gui, modules = self._makeMenuPlugin()
+        gui.mainFrame.popupSettingsDialog = mock.Mock()
+        gui.settingsDialogs = types.SimpleNamespace(NVDASettingsDialog=object())
+        storeMenu = gui.mainFrame.sysTrayIcon.toolsMenu.items[1][2]
+        settingsItem = ("submenu-item", "Store settin&gs...")
+        self.assertIn(settingsItem, storeMenu.items)
+        handler = next(handler for _, handler, item in gui.mainFrame.sysTrayIcon.binds
+                       if item == settingsItem)
+        with mock.patch.dict(sys.modules, modules):
+            handler(None)
+        gui.mainFrame.popupSettingsDialog.assert_called_once_with(
+            gui.settingsDialogs.NVDASettingsDialog, helper.SerrebiStoreSettingsPanel,
+        )
 
     def test_remove_menu_items(self):
         _helper, plugin, gui, modules = self._makeMenuPlugin()

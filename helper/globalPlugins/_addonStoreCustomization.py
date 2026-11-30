@@ -589,12 +589,7 @@ class CustomizationFeature:
 			return
 		button = wx.Button(dialog, label=_("Store settin&gs..."))
 		sizer.Add(button, flag=wx.LEFT, border=10)
-		def openSettings(event):
-			import gui
-			from gui import settingsDialogs
-			popup = getattr(gui.mainFrame, "popupSettingsDialog", None) or gui.mainFrame._popupSettingsDialog
-			popup(settingsDialogs.NVDASettingsDialog, settingsPanel)
-		button.Bind(wx.EVT_BUTTON, openSettings)
+		button.Bind(wx.EVT_BUTTON, settingsPanel.open)
 		dialog.Layout()
 
 

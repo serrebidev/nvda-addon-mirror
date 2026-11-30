@@ -145,7 +145,7 @@ https://nvda.serrebiradio.com
 Three ways to do this:
 
 1. **Install the helper add-on** — latest build:
-   [Download addonStoreMirror 1.15.7](https://git.serrebiradio.com/serrebi/nvda-addon-mirror/releases/download/v1.15.7/addonStoreMirror-1.15.7.nvda-addon).
+   [Download addonStoreMirror 1.15.8](https://git.serrebiradio.com/serrebi/nvda-addon-mirror/releases/download/v1.15.8/addonStoreMirror-1.15.8.nvda-addon).
    It sets `[addonStore] baseServerURL` to the mirror on startup and restores it
    when disabled — the same mechanism
    [nvdacn/NVDAUpdateMirror](https://github.com/nvdacn/NVDAUpdateMirror) uses.
@@ -158,10 +158,12 @@ Three ways to do this:
    Version 1.4.4 groups the regular Add-on Store (the mirror) and the official
    NVDA store under Tools > Add-on Store. With "Search while typing" unchecked,
    press Enter in the search field to apply or clear the search.
-   The same submenu opens BestMidi, NVDA Add-ons RU and the Spanish catalog
-   independently. Their own verified releases appear even when another source
-   supplies the combined store's entry. Each dialog has a **View store on web**
-   button. Community catalog views use the mirror's English listing.
+   The same submenu opens BestMidi, NVDA Add-ons RU, Spanish NVDA add-ons,
+   GitHub author releases, Forgejo author releases, Pinned add-ons and NVDA
+   Japan independently. Each view has its own verified releases and a **View
+   store on web** button. These views use the mirror's English listings.
+   **Store settings...** in the submenu opens the Serrebi Add-on Store
+   settings panel directly.
    Version 1.4.5 adds more-by-author and more-like-this discovery, a changelog
    history viewer with last-updated sorting, remembered browsing settings and
    configurable source columns, a choice of default store with source-aware
@@ -208,6 +210,10 @@ before installing.
 
 ### Finding your way around the Store
 
+- **One keystroke from Search field.** With focus on the **Search field**
+  choice, press **Shift+Tab** once to reach **Search** or **Tab** once to
+  reach the **add-on list**. Both keys follow the same order in opposite
+  directions and skip hidden or disabled controls.
 - **Keys.** Alt+S moves to the search field, Alt+F to the "Search field"
   choice, Alt+M to "Sort by column", Alt+N to "Channel" and Alt+U to "Filter
   sources...". Ctrl+1 to Ctrl+5 pick a tab, in your tab order. Alt+G is

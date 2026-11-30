@@ -146,9 +146,10 @@ class PolicyReviewTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             router, _network, managerClass, _store, _baseURL, _seen = self._router(directory)
             manager = managerClass()
-            source = policy.INDEPENDENT_STORES[0]
-            with router.source(source):
-                self.assertEqual(f"{source}/en/all/2026.3.1.json", manager.catalogURL())
+            for name in ("bestmidi", "ru", "es", "github_owner", "forgejo_owner", "pinned", "nvda_japan"):
+                source = f"{policy.MIRROR}/stores/{name}"
+                with self.subTest(source=source), router.source(source):
+                    self.assertEqual(f"{source}/en/all/2026.3.1.json", manager.catalogURL())
             self.assertEqual("https://mirror.example/de_DE/all/2026.3.1.json", manager.catalogURL())
 
     def test_keyword_cache_write_is_marked_but_skipped_write_is_not_relabelled(self):

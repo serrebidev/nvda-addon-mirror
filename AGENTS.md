@@ -181,6 +181,15 @@ lines, and it has happened twice.
 `autoTranslations.json`, merged per field. Never overwrite a human correction
 with a model's answer.
 
+## Add-on Store keyboard navigation
+
+Keep the Search field choice between Search and the add-on list. From that
+choice, Shift+Tab reaches Search and Tab reaches the list in one keystroke
+each. `_tabThroughStore()` defines both directions because Windows can follow
+native window order independently of wx's `MoveAfterInTabOrder()`. For
+navigation changes, test both directions with real keys on Windows and
+verify that each focus stop has a name NVDA can announce.
+
 ## Checks
 
 ```

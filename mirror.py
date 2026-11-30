@@ -185,7 +185,8 @@ USER_AGENT = (
 )
 
 ALL_SOURCES = ("official", "bestmidi", "ru", "es", "github_owner", "forgejo_owner", "pinned")
-INDEPENDENT_SOURCES = ("bestmidi", "ru", "es")
+COMMUNITY_CATALOG_SOURCES = ("bestmidi", "ru", "es")
+NVDA_JAPAN_REPO = "https://github.com/nvdajp/nvdajp"
 
 #: How much each source is trusted when two of them describe the same add-on.
 #: Used both to pick the winning entry (see dedupe) and to pick which source's
@@ -428,6 +429,7 @@ def latest_helper_version():
         ):
             version = candidate
     except HTTPError as exc:
+        exc.close()
         if exc.code != 304:
             return version or HELPER_VERSION
     except Exception:
@@ -2718,6 +2720,7 @@ def official_history(state, now=None):
             OFFICIAL_HISTORY_URL, {"etag": etag} if etag else None, timeout=120,
         )
     except HTTPError as exc:
+        exc.close()
         if exc.code == 304:
             state["official_checked"] = now
         else:
@@ -5056,7 +5059,7 @@ def dedupe(entries):
         old_jp_build = {"kgsbraille": "241111", "nvdajp_jtalk": "210216n"}.get(addon_id)
         has_jp_stable = old_jp_build is not None and channel == "stable" and any(
             e["source"] == "github_owner"
-            and e.get("source_url") == "https://github.com/nvdajp/nvdajp"
+            and e.get("source_url") == NVDA_JAPAN_REPO
             and e["download_url"]
             for e in group
         )
@@ -6653,7 +6656,10 @@ def main():
             continue
         todo.append(e)
     log(f"After filter: {len(todo)} accepted, {len(rejected)} rejected")
-    independent = [e for e in todo if e["source"] in INDEPENDENT_SOURCES]
+    independent = {
+        source: [e for e in todo if e["source"] == source]
+        for source in COMMUNITY_CATALOG_SOURCES if source in sources
+    }
 
     # Only valid stronger-source entries suppress Spanish aliases. Matching is
     # channel-specific: a dev-only Russian entry must not hide a stable Spanish
@@ -6711,6 +6717,17 @@ def main():
         if excluded_count:
             log(f"Excluded {excluded_count} community entries replaced by pinned variants")
 
+    # Keep the original catalog views intact, and honor pin replacements in
+    # the new author views so renamed variants stay in the pinned store.
+    independent.update({
+        source: [e for e in todo if e["source"] == source]
+        for source in ("github_owner", "forgejo_owner", "pinned") if source in sources
+    })
+    if "github_owner" in independent:
+        independent["nvda_japan"] = [
+            e for e in independent["github_owner"] if e.get("source_url") == NVDA_JAPAN_REPO
+        ]
+
     # 2c. Drop anything on the safety blocklist (blocked.json), from every
     # source. These are add-ons the mirror must never serve at all, e.g.
     # troll bundles that present themselves as malware.
@@ -6745,13 +6762,15 @@ def main():
         )
 
     combined_ids = {id(e) for e in todo}
-    for source in INDEPENDENT_SOURCES:
-        source_rows, _ = drop_blocked_entries(
-            [e for e in independent if e["source"] == source], blocklist,
-        )
+    queued_ids = combined_ids.copy()
+    for entries in independent.values():
+        source_rows, _ = drop_blocked_entries(entries, blocklist)
         source_rows, _ = drop_dead_downloads(source_rows)
         source_rows, _ = drop_redundant_channel_duplicates(dedupe(source_rows))
-        todo.extend(e for e in source_rows if id(e) not in combined_ids)
+        for e in source_rows:
+            if id(e) not in queued_ids:
+                todo.append(e)
+                queued_ids.add(id(e))
 
     # 4. Download + hash (with persistent, resumable cache).
     cache_lock = threading.Lock()
@@ -7031,11 +7050,10 @@ def main():
         site_base_url=args.site_base_url,
     )
     digests = {id(e): digest for e, digest, _size in results}
-    for source in INDEPENDENT_SOURCES:
-        if source not in sources:
-            continue
+    for source, entries in independent.items():
+        source_ids = {id(e) for e in entries}
         rows, _ = drop_blocked_entries(
-            [e for e, _digest, _size in results if e["source"] == source], blocklist,
+            [e for e, _digest, _size in results if id(e) in source_ids], blocklist,
         )
         rows, _ = drop_redundant_channel_duplicates(dedupe(rows))
         source_output = [transform(e, digests[id(e)]) for e in rows]
