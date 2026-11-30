@@ -20,14 +20,20 @@ class BrowsingTests(unittest.TestCase):
         wx.StaticText = type("StaticText", (), {})
         wx.CallAfter = lambda callback, *args: callback(*args)
         wx.EVT_BUTTON = object()
+        wx.EVT_UPDATE_UI = object()
         wx.LEFT = 1
         class Button:
             def __init__(self, parent, label):
                 self.label = label
                 self.handler = None
+                self.handlers = {}
 
             def Bind(self, event, handler):
                 self.handler = handler
+                self.handlers[event] = handler
+
+            def Disable(self):
+                pass
 
             def MoveAfterInTabOrder(self, anchor):
                 self.tabAnchor = anchor
@@ -442,6 +448,15 @@ class BrowsingTests(unittest.TestCase):
             search.GetPrevSibling.return_value = label
             dialog.searchFilterCtrl = search
             dialog.addonListView = mock.Mock()
+            dialog.addonListView.GetSelectedItemCount.return_value = 1
+            store.listVM.getSelection = mock.Mock(return_value=object())
+            action = mock.Mock(displayName="&Update")
+            action._validCheck.return_value = True
+            store.actionVMList = [action]
+            details = mock.Mock()
+            details.contents.GetChildren.return_value = [mock.Mock()]
+            details.contents.GetChildren.return_value[0].GetWindow.return_value = details.actionsButton
+            dialog.addonDetailsView = details
             dialog.Layout = mock.Mock()
             plugin._storeWebsite = lambda key: "https://example.invalid"
             with mock.patch.object(builtins, "_", lambda text: text, create=True):
@@ -449,8 +464,21 @@ class BrowsingTests(unittest.TestCase):
             label.MoveAfterInTabOrder.assert_called_once_with(dialog.addonListTabs)
             dialog.searchFilterCtrl.MoveAfterInTabOrder.assert_called_once_with(label)
             dialog.addonListView.MoveAfterInTabOrder.assert_called_once_with(dialog.searchFilterCtrl)
+            details.MoveAfterInTabOrder.assert_called_once_with(dialog.addonListView)
+            primary = details.contents.Insert.call_args.args[1]
+            self.assertIs(details.descriptionTextCtrl, primary.tabAnchor)
+            event = mock.Mock()
+            primary.handlers[self.module.wx.EVT_UPDATE_UI](event)
+            event.SetText.assert_called_once_with("Update")
+            primary.handlers[self.module.wx.EVT_BUTTON](None)
+            action.actionHandler.assert_called_once_with(store.listVM.getSelection.return_value)
+            dialog.addonListView.GetSelectedItemCount.return_value = 2
+            primary.handlers[self.module.wx.EVT_BUTTON](None)
+            self.assertEqual(1, action.actionHandler.call_count)
+            del primary
+            details.contents.Insert.reset_mock()
             source, web = [call.args[0] for call in footer.Add.call_args_list]
-            self.assertEqual("Filter so&urces...", source.label)
+            self.assertEqual("Add-on &filters...", source.label)
             self.assertEqual("View store on &web", web.label)
             self.assertIs(settings, source.tabAnchor)
             self.assertIs(source, web.tabAnchor)

@@ -488,7 +488,9 @@ class CustomizationFeature:
 
 
 	def stageSort(self, dialog, key, event=None):
-		if _setting("sortOnEnter", False) is True:
+		if _setting("sortOnEnter", False) is True and not (
+			event is not None and hasattr(event, "GetColumn") and hasattr(dialog, "_serrebiFilterHolder")
+		):
 			dialog._serrebiPendingSort = key
 			keys = [entry[0] for entry in dialog._serrebiSortEntries]
 			if key in keys:
@@ -704,6 +706,12 @@ class CustomizationFeature:
 			dialog._serrebiApplyTabDefaults = lambda: callback(feature.applyDefaults)
 			dialog._serrebiSyncSortChoice = lambda: callback(feature.syncSort)
 			dialog._serrebiConfiguredDefaults = lambda: callback(feature.configuredDefaults)
+			def commitSort():
+				current = dialogRef()
+				pending = getattr(current, "_serrebiPendingSort", None)
+				if pending:
+					callback(feature.applySort, pending)
+			dialog._serrebiCommitSort = commitSort
 			def layout(columns):
 				dialog = dialogRef()
 				return contextualLayout(columns, dialog._storeVM.listVM) if feature.active and dialog else columns

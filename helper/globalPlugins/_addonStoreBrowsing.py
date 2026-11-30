@@ -1,5 +1,6 @@
 """Store-separated browsing memory, source filtering and spoken column order."""
 
+import builtins
 import importlib
 import json
 import weakref
@@ -137,11 +138,32 @@ def _tabName(dialog: Any) -> str:
 	return logical() if callable(logical) else dialog._storeVM._filteredStatusKey.name
 
 
-class SourceFilterDialog(wx.Dialog):
+class AddonFilterDialog(wx.Dialog):
 	def __init__(self, parent: Any, viewModel: Any):
-		# Translators: Dialog for choosing which catalog sources to display.
-		super().__init__(parent, title=_("Filter add-on sources"))
+		# Translators: Dialog for sorting and filtering add-ons.
+		super().__init__(parent, title=_("Add-on filters"))
 		sizer = wx.BoxSizer(wx.VERTICAL)
+		self.choices = []
+		for name, label in (
+			("columnFilterCtrl", _("Sort by colu&mn:")),
+			("channelFilterCtrl", _("Cha&nnel:")),
+			("enabledFilterCtrl", _("Ena&bled/disabled:")),
+		):
+			original = getattr(parent, name)
+			caption = wx.StaticText(self, label=label)
+			sizer.Add(caption, flag=wx.LEFT | wx.TOP, border=8)
+			choice = wx.Choice(self, choices=original.GetStrings())
+			choice.SetSelection(original.GetSelection())
+			choice.Enable(original.IsEnabled())
+			choice.Show(original.IsShown())
+			caption.Show(original.IsShown())
+			sizer.Add(choice, flag=wx.EXPAND | wx.LEFT | wx.RIGHT, border=8)
+			self.choices.append((name, choice))
+		self.incompatible = wx.CheckBox(self, label=_("Include &incompatible add-ons"))
+		self.incompatible.SetValue(parent.includeIncompatibleCtrl.GetValue())
+		self.incompatible.Enable(parent.includeIncompatibleCtrl.IsEnabled())
+		self.incompatible.Show(parent.includeIncompatibleCtrl.IsShown())
+		sizer.Add(self.incompatible, flag=wx.ALL, border=8)
 		# Translators: Source filter for add-ons without catalog provenance.
 		labels = {_UNKNOWN_SOURCE: _("Unknown source")}
 		for item in viewModel._addons.values():
@@ -372,6 +394,22 @@ def enable(plugin: Any, settingsPanel: Any) -> None:
 				label.MoveAfterInTabOrder(tabs)
 				search.MoveAfterInTabOrder(label)
 				dialog.addonListView.MoveAfterInTabOrder(search)
+		details = getattr(dialog, "addonDetailsView", None)
+		if details is not None:
+			details.MoveAfterInTabOrder(dialog.addonListView)
+			addPrimaryAction(dialog, details)
+		if hasattr(dialog, "includeIncompatibleCtrl"):
+			holder = wx.Panel(dialog)
+			holder.Hide()
+			for control in (dialog.columnFilterCtrl, dialog.channelFilterCtrl,
+							dialog.enabledFilterCtrl, dialog.includeIncompatibleCtrl):
+				label = control.GetPrevSibling()
+				if control is not dialog.includeIncompatibleCtrl and isinstance(label, wx.StaticText):
+					label.GetContainingSizer().Detach(label)
+					label.Destroy()
+				control.GetContainingSizer().Detach(control)
+				control.Reparent(holder)
+			dialog._serrebiFilterHolder = holder
 		addStoreButtons(dialog)
 		dialogs.add(dialog)
 		dialog._storeVM.listVM._serrebiBrowsingDialogRef = dialogRef
@@ -566,8 +604,8 @@ def enable(plugin: Any, settingsPanel: Any) -> None:
 		if sizer is None:
 			return
 		anchor = sizer.GetItem(sizer.GetItemCount() - 1).GetWindow()
-		# Translators: Opens the native checklist of catalog sources to display.
-		button = wx.Button(dialog, label=_("Filter so&urces..."))
+		# Translators: Opens the dialog for sorting and filtering add-ons.
+		button = wx.Button(dialog, label=_("Add-on &filters..."))
 		sizer.Add(button, flag=wx.LEFT, border=10)
 		button.MoveAfterInTabOrder(anchor)
 		websiteFor = getattr(plugin, "_storeWebsite", None)
@@ -585,7 +623,7 @@ def enable(plugin: Any, settingsPanel: Any) -> None:
 			dialog = dialogRef()
 			if dialog is None or not dialog:
 				return
-			with SourceFilterDialog(dialog, dialog._storeVM.listVM) as chooser:
+			with AddonFilterDialog(dialog, dialog._storeVM.listVM) as chooser:
 				if chooser.ShowModal() == wx.ID_OK:
 					vm = dialog._storeVM.listVM
 					vm._serrebiPendingSelection = None
@@ -593,8 +631,61 @@ def enable(plugin: Any, settingsPanel: Any) -> None:
 						key for index, key in enumerate(chooser.keys) if chooser.list.IsChecked(index)
 						}
 					vm.applyFilter(vm._filterString or "")
+					for name, choice in chooser.choices:
+						original = getattr(dialog, name)
+						selection = choice.GetSelection()
+						if not choice.IsShown() or not choice.IsEnabled() or selection == original.GetSelection():
+							continue
+						original.SetSelection(selection)
+						if name == "channelFilterCtrl":
+							dialog.onChannelFilterChange(None)
+						elif name == "enabledFilterCtrl":
+							dialog.onEnabledFilterChange(None)
+						else:
+							event = wx.CommandEvent(wx.EVT_CHOICE.typeId)
+							event.SetInt(selection)
+							dialog.onColumnFilterChange(event)
+							applySort = getattr(dialog, "_serrebiCommitSort", None)
+							if applySort is not None:
+								applySort()
+					original = dialog.includeIncompatibleCtrl
+					if chooser.incompatible.IsShown() and chooser.incompatible.IsEnabled() and chooser.incompatible.GetValue() != original.GetValue():
+						original.SetValue(chooser.incompatible.GetValue())
+						dialog.onIncompatibleFilterChange(None)
 					save(dialog)
 		button.Bind(wx.EVT_BUTTON, choose)
+
+	def addPrimaryAction(dialog, details):
+		translate = getattr(builtins, "pgettext", lambda context, text: text)
+		primaryNames = {translate("addonStore", label) for label in ("&Install", "&Update", "&Update (and enable)")}
+		button = wx.Button(details.contentsPanel, label=_("Install"))
+		button.Disable()
+		index = next(i for i, item in enumerate(details.contents.GetChildren())
+			if item.GetWindow() == details.actionsButton)
+		details.contents.Insert(index, button)
+		button.MoveAfterInTabOrder(details.descriptionTextCtrl)
+		dialogRef = weakref.ref(dialog)
+		def selectedAction():
+			dialog = dialogRef()
+			if dialog is None or not dialog:
+				return None, None
+			store = dialog._storeVM
+			item = store.listVM.getSelection()
+			if item is None or dialog.addonListView.GetSelectedItemCount() != 1:
+				return None, item
+			return next((action for action in store.actionVMList
+				if action.displayName in primaryNames and action._validCheck(item)), None), item
+		def update(event):
+			action, _item = selectedAction()
+			event.Enable(action is not None)
+			if action is not None:
+				event.SetText(action.displayName.replace("&", ""))
+		def activate(event):
+			action, item = selectedAction()
+			if action is not None and not _isSecure():
+				action.actionHandler(item)
+		button.Bind(wx.EVT_UPDATE_UI, update)
+		button.Bind(wx.EVT_BUTTON, activate)
 
 	def makeSettings(panel, sizer):
 		originalSettings(panel, sizer)
