@@ -158,6 +158,81 @@ class StoreKeysTests(unittest.TestCase):
         with mock.patch.object(self.module.time, "monotonic", side_effect=[0, 0.3, 0.6, 2.0]):
             self.assertEqual([self.feature.presses("F5") for _ in range(4)], [1, 2, 3, 1])
 
+    def copyDialog(self, sortField="displayName", selected=(0, 1)):
+        def item(name, count, updated):
+            return types.SimpleNamespace(
+                model=types.SimpleNamespace(
+                    displayName=name, addonVersionName="2.0", addonId=name.casefold(),
+                    description="Does things.", publisher="Pub",
+                    channel=types.SimpleNamespace(displayString="Stable"),
+                    URL="https://host.invalid/%s.nvda-addon" % name.casefold(),
+                    submissionTime=updated, _serrebiAssetDownloadCount=count),
+                status=types.SimpleNamespace(displayString="Available"))
+        items = [item("Tool", 1234, 1700000000000), item("Other", 5, 1600000000000)]
+        vm = types.SimpleNamespace(
+            getSelection=lambda: items[0], getAddonAtIndex=lambda index: items[index],
+            _sortByModelField=types.SimpleNamespace(name=sortField), _reverseSort=True)
+        if sortField == "downloadCount":
+            vm._serrebiDownloadSort = True
+        elif sortField == "lastUpdated":
+            vm._serrebiDateSort = True
+        elif sortField == "firstPublished":
+            vm._serrebiFirstPublishedSort = True
+        rows = list(selected)
+        control = types.SimpleNamespace(
+            SetFocus=lambda: None,
+            GetFirstSelected=lambda: rows[0] if rows else -1,
+            GetNextSelected=lambda index: rows[rows.index(index) + 1]
+            if index in rows and rows.index(index) + 1 < len(rows) else -1)
+        dialog = types.SimpleNamespace(
+            _storeVM=types.SimpleNamespace(listVM=vm), addonListView=control)
+        self.focus = control
+        return dialog
+
+    def test_ctrl_shift_c_copies_name_and_the_download_sort_value_for_each_selected_row(self):
+        copied = []
+        with mock.patch.object(self.module, "_copy", copied.append):
+            event = self.press(self.copyDialog("downloadCount"), ord("C"), modifiers=6)
+        self.assertFalse(event.skipped)
+        self.assertEqual(copied, [
+            "Tool\tRelease file downloads: 1234\nOther\tRelease file downloads: 5"])
+
+    def test_copy_follows_the_date_sort_and_never_repeats_a_checked_sort_field(self):
+        self.config.conf["serrebiStore"]["copyFields"] = ["downloadLink", "lastUpdated", "version"]
+        text = self.module.copyText(self.copyDialog("lastUpdated", selected=(0,)))
+        parts = text.split("\t")
+        self.assertEqual(parts[0], "Tool")
+        self.assertTrue(parts[1].startswith("Last updated: "))
+        self.assertEqual(parts[2], "Version: 2.0")
+        self.assertEqual(parts[3], "Download link: https://host.invalid/tool.nvda-addon")
+        self.assertEqual(len(parts), 4)
+
+    def test_copy_sorted_by_name_is_name_only_plus_checked_extras(self):
+        self.assertEqual(self.module.copyText(self.copyDialog("displayName", selected=(1,))), "Other")
+        self.config.conf["serrebiStore"]["copyFields"] = ["bogus", "addonId", "addonId"]
+        self.assertEqual(self.module.copyFieldKeys(), ["addonId"])
+        self.assertEqual(
+            self.module.copyText(self.copyDialog("displayName", selected=(1,))),
+            "Other\tAdd-on ID: other")
+
+    def test_copy_relevance_sort_uses_the_search_rank_and_first_published_uses_iso_date(self):
+        dialog = self.copyDialog("searchRank", selected=(0,))
+        dialog._storeVM.listVM.getAddonAtIndex(0).searchRank = lambda term: 3
+        dialog._storeVM.listVM._filterString = "tool"
+        self.assertEqual(self.module.copyText(dialog), "Tool\tRelevance: 3")
+        dialog = self.copyDialog("firstPublished", selected=(0,))
+        dialog._storeVM.listVM.getAddonAtIndex(0).model._serrebiOriginalPublicationTime = 1700000000000
+        self.assertTrue(self.module.copyText(dialog).startswith("Tool\tFirst published: 2023-11-1"))
+
+    def test_copy_with_no_selection_says_so_and_copies_nothing(self):
+        dialog = self.copyDialog("displayName", selected=())
+        dialog._storeVM.listVM.getSelection = lambda: None
+        copied = []
+        with mock.patch.object(self.module, "_copy", copied.append):
+            self.feature.copySelection(dialog)
+        self.assertEqual(copied, [])
+        self.assertEqual(self.spoken, ["No add-on selected"])
+
     def test_download_names_never_leave_the_folder(self):
         model = types.SimpleNamespace(URL="https://h.invalid/x/My%20Tool-1.0.nvda-addon",
                                       addonId="tool", addonVersionName="1.0")

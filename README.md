@@ -145,7 +145,7 @@ https://nvda.serrebiradio.com
 Three ways to do this:
 
 1. **Install the helper add-on** — latest build:
-   [Download addonStoreMirror 1.15.9](https://git.serrebiradio.com/serrebi/nvda-addon-mirror/releases/download/v1.15.9/addonStoreMirror-1.15.9.nvda-addon).
+   [Download addonStoreMirror 1.16.0](https://git.serrebiradio.com/serrebi/nvda-addon-mirror/releases/download/v1.16.0/addonStoreMirror-1.16.0.nvda-addon).
    It sets `[addonStore] baseServerURL` to the mirror on startup and restores it
    when disabled — the same mechanism
    [nvdacn/NVDAUpdateMirror](https://github.com/nvdacn/NVDAUpdateMirror) uses.
@@ -234,6 +234,15 @@ before installing.
   the list. Searching temporarily pauses this filter. The sort choices include
   **Release file downloads** in both directions, with unknown values last in
   alphabetical order. You can show the count under **Columns to show**.
+- **Copy name and sort.** In the add-on list, press Ctrl+Shift+C or choose
+  **Copy name and sort information** from the context menu. It copies the
+  name and the value the list is sorted by, one tab-separated line per
+  selected add-on: sorted by Release file downloads it copies name and
+  download count, sorted by Last updated name and that date, and sorted by
+  Name just the name. Shift+Down and other multi-selections are honoured.
+  Check extra fields, such as Version, Author, Download link, Homepage or
+  Source code, under "Copy name and sort" in the settings and they are
+  copied too; a field already copied as the sort value is not repeated.
 - **Review columns.** In the add-on list, press Ctrl+Shift+Space or choose
   **Review columns** from the context menu. Left and Right Arrow read adjacent
   columns. Up and Down Arrow read the same column in other rows. Press Escape

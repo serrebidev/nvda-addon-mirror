@@ -7,6 +7,9 @@ Everything here is off, or shown, until the user changes it in the settings:
 - F1 to F7 and Alt+1 to Alt+3 act on the selection (as the NVDA.RU Store).
 - The sort, filter, search and details boxes can be hidden, from the settings
   or from the add-on list's context menu.
+- Ctrl+Shift+C, or the context-menu item, copies the name and the active
+  sort value for every selected add-on, plus any extra fields checked in
+  the settings.
 """
 import builtins
 import importlib
@@ -30,6 +33,7 @@ _SPEC = {
 	"downloadFolder": "string(default='')",
 	"hiddenBoxes": "string_list(default=list())",
 	"boxMenu": "boolean(default=False)",
+	"copyFields": "string_list(default=list())",
 }
 BOXES = ("sort", "channel", "enabled", "incompatible", "search", "description", "otherDetails")
 #: Windows virtual-key codes: the same physical keys on every keyboard layout.
@@ -222,6 +226,249 @@ def _open(url):
 	os.startfile(url)
 
 
+#: Extra fields the settings offer for copies; the name and the active sort
+#: value are always copied and are not listed here.
+COPY_FIELDS = (
+	"version", "author", "status", "channel", "description", "addonId",
+	"source", "lastUpdated", "firstPublished", "downloadCount",
+	"downloadLink", "homepage", "sourceLink", "installDate",
+	"minimumNVDAVersion", "lastTestedNVDAVersion",
+)
+
+
+def _copyFieldLabels():
+	return {
+		# Translators: Field copied with an add-on's name.
+		"version": _("Version"),
+		# Translators: Field copied with an add-on's name.
+		"author": _("Author"),
+		# Translators: Field copied with an add-on's name.
+		"status": _("Status"),
+		# Translators: Field copied with an add-on's name.
+		"channel": _("Channel"),
+		# Translators: Field copied with an add-on's name.
+		"description": _("Description"),
+		# Translators: Field copied with an add-on's name.
+		"addonId": _("Add-on ID"),
+		# Translators: Field copied with an add-on's name.
+		"source": _("Source"),
+		# Translators: Field copied with an add-on's name.
+		"lastUpdated": _("Last updated"),
+		# Translators: Field copied with an add-on's name.
+		"firstPublished": _("First published"),
+		# Translators: Field copied with an add-on's name.
+		"downloadCount": _("Release file downloads"),
+		# Translators: Field copied with an add-on's name.
+		"downloadLink": _("Download link"),
+		# Translators: Field copied with an add-on's name.
+		"homepage": _("Homepage"),
+		# Translators: Field copied with an add-on's name.
+		"sourceLink": _("Source code"),
+		# Translators: Field copied with an add-on's name.
+		"installDate": _("Install date"),
+		# Translators: Field copied with an add-on's name.
+		"minimumNVDAVersion": _("Minimum NVDA version"),
+		# Translators: Field copied with an add-on's name.
+		"lastTestedNVDAVersion": _("Last tested NVDA version"),
+		# Translators: Field copied with an add-on's name; the add-on's own name.
+		"displayName": _("Name"),
+		# Translators: Field copied with an add-on's name.
+		"searchRank": _("Relevance"),
+	}
+
+
+def copyFieldKeys():
+	"""The checked extra copy fields, in settings order, without duplicates."""
+	value = _setting("copyFields", [])
+	if not isinstance(value, (list, tuple)):
+		return []
+	return [key for key in COPY_FIELDS if key in value]
+
+
+def _activeSortKey(vm):
+	"""The canonical field the list is sorted by, helper sorts included."""
+	if type(getattr(vm, "_serrebiDownloadSort", None)) is bool:
+		return "downloadCount"
+	if type(getattr(vm, "_serrebiFirstPublishedSort", None)) is bool:
+		return "firstPublished"
+	if type(getattr(vm, "_serrebiDateSort", None)) is bool:
+		return "lastUpdated"
+	name = getattr(getattr(vm, "_sortByModelField", None), "name", "")
+	if name == "publicationDate":
+		return "lastUpdated"
+	return name if isinstance(name, str) and name else "displayName"
+
+
+def _sortLabel(vm, key):
+	labels = _copyFieldLabels()
+	if key in labels:
+		return labels[key]
+	fields = list(getattr(vm, "sortableFields", ()) or ()) + list(getattr(vm, "presentedFields", ()) or ())
+	for field in fields:
+		if getattr(field, "name", None) == key:
+			return getattr(field, "displayString", key) or key
+	return key
+
+
+def _dateText(stamp):
+	if type(stamp) not in (int, float) or not stamp or stamp != stamp:
+		return ""
+	from datetime import datetime
+	try:
+		return datetime.fromtimestamp(stamp / 1000).strftime("%x")
+	except (OSError, OverflowError, ValueError):
+		return ""
+
+
+def _fieldText(vm, item, key):
+	"""One copied field's value, as the list or the details pane would show it."""
+	model = item.model
+	if key == "displayName":
+		return str(getattr(model, "displayName", "") or "")
+	if key == "downloadCount":
+		count = getattr(model, "_serrebiAssetDownloadCount", None)
+		try:
+			from ._addonStoreChangelogs import downloadCount
+			count = downloadCount(model)
+		except Exception:
+			pass
+		return format(count, "n") if type(count) is int and count >= 0 else _("Unknown")
+	if key == "searchRank":
+		rank = getattr(item, "searchRank", None)
+		if callable(rank):
+			try:
+				return str(rank(getattr(vm, "_filterString", "") or ""))
+			except Exception:
+				pass
+		return ""
+	if key in ("lastUpdated", "firstPublished"):
+		stamp = None
+		try:
+			from ._addonStoreChangelogs import formattedUpdate, publicationTime, updatedTime
+			if key == "lastUpdated":
+				return formattedUpdate(updatedTime(model)) or _("Unknown")
+			stamp = publicationTime(model)
+		except Exception:
+			stamp = getattr(model, "submissionTime", None) if key == "lastUpdated" else \
+				getattr(model, "_serrebiOriginalPublicationTime", None)
+		if key == "firstPublished":
+			# The First published column shows the ISO date.
+			if type(stamp) in (int, float) and stamp:
+				from datetime import datetime
+				try:
+					return datetime.fromtimestamp(stamp / 1000).strftime("%Y-%m-%d")
+				except (OSError, OverflowError, ValueError):
+					pass
+			return _("Unknown")
+		return _dateText(stamp) or _("Unknown")
+	if key == "version":
+		return str(getattr(model, "addonVersionName", "") or "")
+	if key == "author":
+		return str(getattr(model, "author", None) or getattr(model, "publisher", "") or "")
+	if key == "status":
+		return str(getattr(getattr(item, "status", None), "displayString", "") or "")
+	if key == "channel":
+		channel = getattr(model, "channel", None)
+		return str(getattr(channel, "displayString", None) or getattr(channel, "name", "") or "")
+	if key == "description":
+		return str(getattr(model, "description", "") or "")
+	if key == "addonId":
+		return str(getattr(model, "addonId", "") or "")
+	if key == "source":
+		return str(getattr(model, "_serrebiStoreSource", "") or "")
+	if key == "downloadLink":
+		return _webURL(getattr(model, "URL", ""))
+	if key == "homepage":
+		return _webURL(getattr(model, "homepage", ""))
+	if key == "sourceLink":
+		return _webURL(getattr(model, "sourceURL", ""))
+	if key == "installDate":
+		value = getattr(model, "installDate", None) or \
+			getattr(getattr(model, "_addonHandlerModel", None), "installDate", None)
+		return value.strftime("%x") if hasattr(value, "strftime") else str(value or "")
+	if key == "minimumNVDAVersion":
+		return _version(getattr(model, "minimumNVDAVersion", None))
+	if key == "lastTestedNVDAVersion":
+		return _version(getattr(model, "lastTestedNVDAVersion", None))
+	# Any other sort is one of NVDA's own fields: use its own field text.
+	fields = list(getattr(vm, "sortableFields", ()) or ()) + list(getattr(vm, "presentedFields", ()) or ())
+	for field in fields:
+		if getattr(field, "name", None) == key and callable(getattr(vm, "_getAddonFieldText", None)):
+			try:
+				return str(vm._getAddonFieldText(item, field) or "")
+			except Exception:
+				break
+	value = getattr(model, key, "")
+	if isinstance(value, tuple):
+		return _version(value)
+	return str(getattr(value, "displayString", value) or "")
+
+
+def _cleanCell(value):
+	return " ".join(str(value or "").split())
+
+
+def selectedItems(dialog):
+	"""Every selected row's item, in list order; the focused item if none."""
+	vm = dialog._storeVM.listVM
+	control = getattr(dialog, "addonListView", None)
+	items = []
+	try:
+		index = control.GetFirstSelected()
+	except Exception:
+		index = -1
+	while isinstance(index, int) and index >= 0:
+		item = None
+		if callable(getattr(vm, "getAddonAtIndex", None)):
+			try:
+				item = vm.getAddonAtIndex(index)
+			except Exception:
+				item = None
+		if item is None:
+			try:
+				ordered = getattr(vm, "_addonsFilteredOrdered", ())
+				item = vm._addons[ordered[index]]
+			except Exception:
+				item = None
+		if item is not None:
+			items.append(item)
+		try:
+			index = control.GetNextSelected(index)
+		except Exception:
+			break
+	if items:
+		return items
+	selected = vm.getSelection()
+	return [selected] if selected is not None else []
+
+
+def copyText(dialog, fields=None):
+	"""One line per selected add-on: its name, the sort value, then extras.
+
+	The sort value follows the current sort, so sorting by Release file
+	downloads copies name and download count, and sorting by Last updated
+	copies name and that date. Extra fields come from the copyFields
+	setting; a field already copied as the sort value is not repeated.
+	"""
+	vm = dialog._storeVM.listVM
+	items = selectedItems(dialog)
+	if not items:
+		return ""
+	sortKey = _activeSortKey(vm)
+	included = [] if sortKey == "displayName" else [sortKey]
+	for key in (copyFieldKeys() if fields is None else fields):
+		if key in COPY_FIELDS and key not in included:
+			included.append(key)
+	lines = []
+	for item in items:
+		parts = [_cleanCell(_fieldText(vm, item, "displayName"))]
+		for key in included:
+			label = _copyFieldLabels().get(key) or _sortLabel(vm, key)
+			parts.append("%s: %s" % (label, _cleanCell(_fieldText(vm, item, key)) or _("Unknown")))
+		lines.append("\t".join(parts))
+	return "\n".join(lines)
+
+
 class KeysFeature:
 	def __init__(self, plugin):
 		self.plugin = plugin
@@ -320,6 +567,13 @@ class KeysFeature:
 				current.addonListView.SetFocus()
 				self.startColumnReview(current)
 		contextMenu.Bind(wx.EVT_MENU, review, source=item)
+		# Translators: Copies the name and active sort value of each selected add-on.
+		copyItem = contextMenu.Append(wx.ID_ANY, _("Copy name and &sort information\tCtrl+Shift+C"))
+		def copy(event):
+			current = dialogRef()
+			if current is not None:
+				self.copySelection(current)
+		contextMenu.Bind(wx.EVT_MENU, copy, source=copyItem)
 		if not _enabled("boxMenu"):
 			return
 		hidden = hiddenBoxes()
@@ -336,6 +590,15 @@ class KeysFeature:
 		def wrap(event):
 			config.conf["serrebiStore"]["wrapTabs"] = event.IsChecked()
 		contextMenu.Bind(wx.EVT_MENU, wrap, source=item)
+
+	def copySelection(self, dialog):
+		text = copyText(dialog)
+		if not text:
+			import ui
+			# Translators: Spoken when copying with no add-on selected.
+			ui.message(_("No add-on selected"))
+			return
+		_copy(text)
 
 	def dialogFor(self, storeVM):
 		for dialog in list(self.dialogs):
@@ -405,6 +668,10 @@ class KeysFeature:
 				ui.message(_("Column review off"))
 			elif not _secure():
 				self.startColumnReview(dialog)
+			return
+		if (modifiers == (wx.MOD_CONTROL | wx.MOD_SHIFT)
+				and key in (ord("C"), ord("c")) and not _secure()):
+			self.copySelection(dialog)
 			return
 		if reviewing and modifiers == wx.MOD_NONE:
 			if key in (wx.WXK_LEFT, wx.WXK_RIGHT, wx.WXK_UP, wx.WXK_DOWN):
@@ -604,6 +871,20 @@ class KeysFeature:
 				# Translators: Where F2 saves add-on files. Empty means the Downloads folder.
 				_("F2 download &folder (empty for Downloads):"), wx.TextCtrl,
 				value=_setting("downloadFolder", ""))
+			# Translators: Settings group for what Ctrl+Shift+C copies besides the name and sort value.
+			copyBox = wx.StaticBoxSizer(wx.VERTICAL, panel, label=_("Copy name and sort"))
+			copyHelper = guiHelper.BoxSizerHelper(copyBox.GetStaticBox(), sizer=copyBox)
+			helper.addItem(copyBox)
+			copyParent = copyBox.GetStaticBox()
+			# Translators: Checklist of extra fields copied with the name and active sort value.
+			copyHelper.addItem(wx.StaticText(copyParent, label=_(
+				"&Extra fields to copy (name and the current sort are always copied):")))
+			copyLabels = _copyFieldLabels()
+			panel._serrebiCopyFields = copyHelper.addItem(nvdaControls.CustomCheckListBox(
+				copyParent, choices=[copyLabels[key] for key in COPY_FIELDS]))
+			checkedCopy = copyFieldKeys()
+			for index, key in enumerate(COPY_FIELDS):
+				panel._serrebiCopyFields.Check(index, key in checkedCopy)
 			# Translators: Settings group for the boxes of the Add-on Store window.
 			boxesBox = wx.StaticBoxSizer(wx.VERTICAL, panel, label=_("Add-on Store boxes"))
 			boxes = guiHelper.BoxSizerHelper(boxesBox.GetStaticBox(), sizer=boxesBox)
@@ -631,6 +912,11 @@ class KeysFeature:
 			for name, check in panel._serrebiKeyChecks.items():
 				section[name] = bool(check.GetValue())
 			section["downloadFolder"] = panel._serrebiDownloadFolder.GetValue().strip()
+			if hasattr(panel, "_serrebiCopyFields"):
+				section["copyFields"] = [
+					key for index, key in enumerate(COPY_FIELDS)
+					if panel._serrebiCopyFields.IsChecked(index)
+				]
 			feature.setBoxes({box for index, box in enumerate(BOXES) if not panel._serrebiBoxes.IsChecked(index)})
 
 		def terminate():
