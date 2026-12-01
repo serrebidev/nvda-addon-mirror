@@ -274,6 +274,62 @@ class PinnedConfigurationTests(unittest.TestCase):
         )
         self.assertEqual("kaveinthran-klattara", installed_at_floor["name"])
 
+    def test_unigramplus_original_is_pinned(self):
+        path = os.path.join(
+            os.path.dirname(os.path.dirname(__file__)),
+            "pinned.json",
+        )
+        with open(path, "r", encoding="utf-8") as config_file:
+            pinned = json.load(config_file)["pinned"]
+
+        [entry] = [entry for entry in pinned
+                   if entry.get("repo") == "Kostya-Gladkiy/UnigramPlus"]
+        self.assertEqual("*.nvda-addon", entry["asset_glob"])
+        self.assertEqual("unigramPlus", entry["addon_id"])
+        self.assertEqual("stable", entry["channel"])
+        self.assertFalse(entry.get("optional"))
+
+    def test_pin_selects_newest_version_not_newest_created_release(self):
+        # UnigramPlus 6.0.0 was drafted in 2024 and only published in 2026,
+        # so GitHub lists the older 5.3.0 release first.
+        original = io.BytesIO()
+        with zipfile.ZipFile(original, "w") as archive:
+            archive.writestr(
+                "manifest.ini",
+                "name = unigramPlus\nsummary = UnigramPlus\n"
+                "author = Kostya Gladkiy\nversion = 6.0.0\n"
+                "minimumNVDAVersion = 2021.2\nlastTestedNVDAVersion = 2026.2\n",
+            )
+        releases = [
+            {
+                "prerelease": False, "tag_name": "5.3.0", "name": "5.3.0",
+                "published_at": "2025-04-06T20:01:39Z",
+                "assets": [{"name": "unigramPlus-5.3.0.nvda-addon",
+                            "browser_download_url": "https://example.invalid/old"}],
+            },
+            {
+                "prerelease": True, "tag_name": "9.9.0", "name": "9.9.0",
+                "published_at": "2026-12-01T00:00:00Z",
+                "assets": [{"name": "unigramPlus-9.9.0.nvda-addon",
+                            "browser_download_url": "https://example.invalid/pre"}],
+            },
+            {
+                "prerelease": False, "tag_name": "6.0.0", "name": "6.0.0",
+                "published_at": "2026-11-30T18:33:02Z",
+                "assets": [{"name": "unigramPlus-6.0.0.nvda-addon",
+                            "browser_download_url": "https://example.invalid/new"}],
+            },
+        ]
+        spec = {"asset_glob": "*.nvda-addon", "channel": "stable"}
+        with mock.patch.object(mirror, "http_get", return_value=json.dumps(releases).encode("utf-8")), \
+                mock.patch.object(mirror, "_github_repository_fork_parent", return_value=None), \
+                mock.patch.object(mirror, "cached_pinned_bundle", return_value=original.getvalue()) as cached:
+            [entry] = mirror._fetch_one_pinned(spec, "Kostya-Gladkiy/UnigramPlus", "unigramPlus")
+
+        self.assertEqual("https://example.invalid/new", cached.call_args.args[0]["browser_download_url"])
+        self.assertEqual("6.0.0", entry["version"])
+        self.assertEqual("unigramPlus", entry["name"])
+
     def test_serrebi_helper_and_log_collector_are_pinned(self):
         path = os.path.join(
             os.path.dirname(os.path.dirname(__file__)),

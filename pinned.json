@@ -223,6 +223,12 @@
       "channel": "stable"
     },
     {
+      "repo": "Kostya-Gladkiy/UnigramPlus",
+      "asset_glob": "*.nvda-addon",
+      "addon_id": "unigramPlus",
+      "channel": "stable"
+    },
+    {
       "repo": "chenz2000/unigramplus",
       "asset_glob": "*.nvda-addon",
       "addon_id": "chenz2000-unigramPlus",

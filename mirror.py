@@ -1758,12 +1758,40 @@ def _fetch_one_pinned(spec, repo, addon_id):
     )
     glob = spec.get("asset_glob", "*.nvda-addon")
 
-    release = next((r for r in releases if not r.get("prerelease")), None)
-    if release is None:
+    # Release lists are ordered by creation, not publication: a release
+    # drafted long ago and published today sorts behind older versions
+    # (UnigramPlus 6.0.0, drafted 2024, published 2026, listed after 5.3.0).
+    # Pick the highest versioned non-prerelease release instead of the first.
+    candidates = []
+    for candidate in releases:
+        if candidate.get("prerelease"):
+            continue
+        matching = [
+            a for a in candidate.get("assets", [])
+            if fnmatch.fnmatch(a["name"], glob)
+        ]
+        if matching:
+            candidates.append((candidate, matching))
+    if not candidates:
+        if any(not r.get("prerelease") for r in releases):
+            raise RuntimeError(f"no asset matching {glob!r} in any non-prerelease release")
         raise RuntimeError("no non-prerelease release found")
-    assets = [a for a in release.get("assets", []) if fnmatch.fnmatch(a["name"], glob)]
-    if not assets:
-        raise RuntimeError(f"no asset matching {glob!r} in release {release['tag_name']}")
+
+    def _release_version(candidate, matching):
+        versions = [
+            sanitize_version(_version_from_filename(a["name"]))
+            for a in matching
+        ]
+        versions.append(sanitize_version(_version_from_filename(candidate.get("tag_name"))))
+        return max((v for v in versions if v is not None), default=None)
+
+    release, assets = max(
+        candidates,
+        key=lambda item: (
+            _release_version(item[0], item[1]) or (0, 0, 0),
+            item[0].get("published_at") or "",
+        ),
+    )
     asset = assets[0]
 
     # The asset download hits github.com (redirected to the release CDN), not
