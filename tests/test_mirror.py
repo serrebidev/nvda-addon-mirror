@@ -433,7 +433,7 @@ class NvdaReleaseMetadataTests(unittest.TestCase):
         ]
         self.assertEqual(
             ["2027.1.0", "2026.1.0", "2025.3.3"],
-            mirror.published_nvda_api_versions(entries),
+            mirror.published_nvda_api_versions(entries, years_in_full=2),
         )
 
     def test_older_years_keep_only_their_newest_line(self):
@@ -450,8 +450,10 @@ class NvdaReleaseMetadataTests(unittest.TestCase):
         ]
         self.assertEqual(
             ["2027.1.0", "2026.3.0", "2026.2.0", "2026.1.1", "2025.3.3"],
-            mirror.published_nvda_api_versions(entries),
+            mirror.published_nvda_api_versions(entries, years_in_full=2),
         )
+        # No size budget since leaving GitHub Pages: the default keeps all.
+        self.assertEqual(7, len(mirror.published_nvda_api_versions(entries)))
 
     def test_retention_is_ranked_by_releases_not_the_calendar(self):
         # A build running early in a new year, before that year has shipped
@@ -464,7 +466,7 @@ class NvdaReleaseMetadataTests(unittest.TestCase):
         ]
         self.assertEqual(
             ["2026.3.0", "2026.1.0", "2025.3.3", "2025.1.0"],
-            mirror.published_nvda_api_versions(entries),
+            mirror.published_nvda_api_versions(entries, years_in_full=2),
         )
 
     def test_pruning_can_be_disabled_for_a_one_off_build(self):

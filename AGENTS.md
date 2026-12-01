@@ -83,8 +83,10 @@ own language and API version. A 404 is an **empty Add-on Store**, not a
 degraded one: no fallback to another version, and none to English.
 
 So dropping a locale is never an option, and retiring an API version strands
-everyone still on it. `--api-version-years` exists because every API version
-costs a full catalog copy per locale (~120 MB) and the site has a ceiling.
+everyone still on it. Every API version since 2025.1 is published
+(`--api-version-years` 0, owner 2026-12-01). Each costs a full catalog copy
+per locale (~120 MB); the site is on the owner's server, not GitHub Pages,
+and has no size budget.
 
 Patches count. NV Access listed 2026.3.1 while it was still an RC; dropping
 2026.3.0 as "superseded" broke the store for all stable users from 2026-11-02.
@@ -202,9 +204,7 @@ collapse into a single store row and one hides the other. Pin the fork in
 `pinned.json` as `{owner}-{name}` with `"fork_policy": "include"` and
 `"optional": true`; the original keeps the name. Catalog rows whose download
 URL is in a pinned repo are dropped, or they would take the shared name back.
-A failed optional pin hides only that fork for one build. Do not pin a fork
-over the site size budget (Supertonic 1.0.0 is 281 MB): the site is
-already past the 1 GB soft limit.
+A failed optional pin hides only that fork for one build.
 
 ## Do not reformat the data files
 

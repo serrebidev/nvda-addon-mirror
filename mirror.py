@@ -106,12 +106,13 @@ CHANNELS = ["all"]
 # versions remain published permanently as new versions are appended.
 ADDON_STORE_FIRST_API_VERSION = (2025, 1, 0)
 
-#: How many NVDA release years to publish in full. Each release line
-#: (year.major) costs one filtered copy of the catalog per locale -- about
-#: 120 MB across the 74 locales -- and NVDA ships roughly three lines a year,
-#: so publishing every line since 2025.1 outgrows the site's size budget.
+#: How many NVDA release years to publish in full; 0 (the default) publishes
+#: every API version since 2025.1. Each one costs a filtered copy of the
+#: catalog per locale -- about 120 MB across the 74 locales. The site lives on
+#: the owner's server, which has room, so nothing is pruned (owner,
+#: 2026-12-01); the 1 GB budget dated from GitHub Pages hosting.
 #:
-#: Retention follows where users actually are. The current and previous years
+#: With a nonzero value, retention follows where users actually are. The current and previous years
 #: keep every line, because that is where nearly everyone sits and a missing
 #: file is an empty Add-on Store, not a degraded one -- NVDA has no version
 #: fallback. Older years keep only their newest line, on the assumption that
@@ -120,12 +121,7 @@ ADDON_STORE_FIRST_API_VERSION = (2025, 1, 0)
 #: year.major.minor, updating is the user's choice, and NV Access lists a patch
 #: before it ships -- 2026.3.1 replaced 2026.3.0 here while still a release
 #: candidate, which broke the Add-on Store for everyone on stable NVDA.
-API_VERSION_YEARS_IN_FULL = 2
-
-#: Warn when the built site passes this. The static host holds about 1 GB
-#: comfortably; going over invites slow deploys and long client fetches, so
-#: the build says so rather than letting it be a surprise.
-SITE_SIZE_WARN_BYTES = 1_000_000_000
+API_VERSION_YEARS_IN_FULL = 0
 
 # API version regex mirrors NVDA source/addonAPIVersion.py: year.major(.minor)
 _API_VERSION_RE = re.compile(r"^(0|\d{4})\.(\d)(?:\.(\d))?$")
@@ -5900,10 +5896,9 @@ def published_nvda_api_versions(data, years_in_full=API_VERSION_YEARS_IN_FULL):
     """Select the Add-on Store-era API versions to publish, newest first.
 
     Every published version costs one full copy of the compatibility-filtered
-    catalog per locale, so the set cannot grow without bound: NVDA adds roughly
-    eight API versions a year and the site has a size ceiling.
+    catalog per locale. By default all are kept.
 
-    Retention keeps every API version from the newest ``years_in_full`` NVDA
+    With ``years_in_full`` set, retention keeps every API version from the newest ``years_in_full`` NVDA
     years, and only the newest API version of each year before that. See
     API_VERSION_YEARS_IN_FULL.
 
@@ -5956,7 +5951,7 @@ def _log_api_version_retention(entries, api_versions):
 
 
 def _report_site_size(out_dir, stats):
-    """Record the built site's size and warn when it passes the Pages limit.
+    """Record and log the built site's size.
 
     Every published API version and every locale is a full copy of the
     catalog, so the site grows with each NVDA release whether or not anything
@@ -5974,12 +5969,6 @@ def _report_site_size(out_dir, stats):
     stats["site_bytes"] = total
     log(f"Built site: {total/1e9:.2f} GB across {len(stats['api_versions'])} "
         f"API versions and {stats['locales']} locales")
-    if total > SITE_SIZE_WARN_BYTES:
-        log(f"WARNING: the built site is {total/1e9:.2f} GB, over the "
-            f"{SITE_SIZE_WARN_BYTES/1e9:.2f} GB GitHub Pages soft limit. "
-            f"Lower --api-version-years (currently publishing "
-            f"{len(stats['api_versions'])} views) or move to a host without "
-            f"this ceiling.")
     return total
 
 
