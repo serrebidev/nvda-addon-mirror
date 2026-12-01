@@ -5037,7 +5037,7 @@ def voice_records(entries):
         engine_rank.get(record["engine"], len(order)), record["displayName"].casefold()))
 
 
-def _build_voices_html(records):
+def _build_voices_html(records, waiting=0):
     import html as html_lib
     sections = {}
     for record in records:
@@ -5072,7 +5072,9 @@ def _build_voices_html(records):
 <body>
 <h1>Voice packs and speech models</h1>
 <p>{len(records)} voices and speech models from
-<a href="https://nvda-addons.ru/">nvda-addons.ru</a>. They are not in the
+<a href="https://nvda-addons.ru/">nvda-addons.ru</a>, each scanned by
+VirusTotal. {waiting} more appear once VirusTotal has scanned them, English
+voices first. They are not in the
 Add-on Store list. Each link downloads the add-on file from nvda.ru; open it
 to install it in NVDA. In NVDA, the Voice packs tab of the Add-on Store lists
 the same voices and installs them. <a href="index.html">Back to the mirror
@@ -5114,13 +5116,15 @@ def write_voice_packs(out_dir, records):
     flagged = [record for record in records if record.get("scanResults") and (
         record["scanResults"]["virusTotal"][0]["last_analysis_stats"].get("malicious") or 0
     ) >= VT_MALICIOUS_BLOCK]
-    records = [record for record in records if record not in flagged]
+    # Nothing is listed before VirusTotal has scanned it (owner, 2026-12-01).
+    waiting = sum(1 for record in records if not record.get("scanResults"))
+    records = [record for record in records if record.get("scanResults") and record not in flagged]
     os.makedirs(out_dir, exist_ok=True)
     with open(os.path.join(out_dir, VOICES_FILE), "w", encoding="utf-8") as f:
         json.dump(records, f, ensure_ascii=False, separators=(",", ":"))
     with open(os.path.join(out_dir, VOICES_PAGE), "w", encoding="utf-8") as f:
-        f.write(_build_voices_html(records))
-    log(f"Voice packs page: {len(records)} voices")
+        f.write(_build_voices_html(records, waiting))
+    log(f"Voice packs page: {len(records)} voices; {waiting} wait for VirusTotal")
     return [{"addonId": record["addonId"], "source": "ru",
              "reason": (f"VirusTotal: {record['scanResults']['virusTotal'][0]['last_analysis_stats']['malicious']}"
                         " engines flag it as malicious")}
@@ -5444,6 +5448,10 @@ VT_REFRESH_SECONDS = 7 * 24 * 60 * 60
 #: After a URL submission VirusTotal fetches and scans the file itself.
 VT_PENDING_RECHECK_SECONDS = 30 * 60
 VT_RESUBMIT_SECONDS = 7 * 24 * 60 * 60
+#: A submission VirusTotal has not scanned after this long is asked about
+#: weekly, not every half hour; otherwise ~1,600 stuck files kept the queue
+#: from ever emptying, and voice packs never had a turn (2026-12-01).
+VT_STUCK_SECONDS = 2 * 24 * 60 * 60
 #: One engine alone flags Python bundles often enough to be noise.
 VT_MALICIOUS_BLOCK = 3
 #: Scanned after the rest: the store scans its own, a pin is bytes this
@@ -5464,6 +5472,14 @@ def _vt_request(path, key, data=None):
     except HTTPError as exc:
         exc.close()
         return exc.code, None
+
+
+def _vt_pending_wait(record, now):
+    """How long to wait before asking again about a file still unscanned."""
+    submitted = record.get("submitted")
+    if isinstance(submitted, (int, float)) and now - submitted >= VT_STUCK_SECONDS:
+        return VT_RESUBMIT_SECONDS
+    return VT_PENDING_RECHECK_SECONDS
 
 
 def _vt_engine_count(stats):
@@ -5522,7 +5538,7 @@ def virustotal_scans(entries, now=None, cache_path=None, key=None, priority=(), 
             return True
         if record.get("stats"):
             return now - record.get("checked", 0) >= VT_REFRESH_SECONDS
-        return now - record.get("checked", 0) >= VT_PENDING_RECHECK_SECONDS
+        return now - record.get("checked", 0) >= _vt_pending_wait(record, now)
 
     calls = 0
     addons_done = True
@@ -5604,6 +5620,11 @@ def virustotal_scans(entries, now=None, cache_path=None, key=None, priority=(), 
     return blocked
 
 
+def is_english_voice(row):
+    """English by its English name: "American English Zoe", "Small en us 0.15"."""
+    return bool(re.search(r"\b(?:english|en)\b", (row.get("displayName") or "").casefold()))
+
+
 def _vt_url_id(url):
     import base64
     return base64.urlsafe_b64encode(url.encode("utf-8")).decode("ascii").rstrip("=")
@@ -5629,7 +5650,8 @@ def voice_scans(voices, cache, budget, key, now, calls):
     def room():
         return calls < VT_CALLS_PER_BUILD and budget["used"] < VT_DAILY_BUDGET
 
-    for row in voices:
+    # The owner wants English voices scanned first.
+    for row in sorted(voices, key=lambda row: not is_english_voice(row)):
         if not room():
             break
         url = row.get("URL") or ""
@@ -5656,7 +5678,7 @@ def voice_scans(voices, cache, budget, key, now, calls):
                 record.pop("sha256", None)
                 cache["url:" + url] = record
             continue
-        if sha or ("checked" in record and now - record["checked"] < VT_PENDING_RECHECK_SECONDS):
+        if sha or ("checked" in record and now - record["checked"] < _vt_pending_wait(record, now)):
             continue
         status, body = spend(f"urls/{_vt_url_id(url)}")
         if status == 429:

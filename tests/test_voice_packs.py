@@ -44,11 +44,13 @@ class VoiceRecordTests(unittest.TestCase):
                      subcategory="ve11")
         self.assertEqual("Turkish, Yelda Premium High", mirror.voice_record(entry)["displayName"])
 
-    def test_flagged_voices_leave_the_page_and_are_reported(self):
-        clean, bad = mirror.voice_record(neural()), mirror.voice_record(dict(neural(), name="other"))
+    def test_only_voices_that_pass_virustotal_are_listed(self):
+        clean, bad, unscanned = (mirror.voice_record(dict(neural(), name=name))
+                                 for name in (neural()["name"], "other", "later"))
+        clean["scanResults"] = {"virusTotal": [{"last_analysis_stats": {"malicious": 1}}], "vtScanUrl": "x"}
         bad["scanResults"] = {"virusTotal": [{"last_analysis_stats": {"malicious": 5}}], "vtScanUrl": "x"}
         with tempfile.TemporaryDirectory() as out:
-            rejected = mirror.write_voice_packs(out, [clean, bad])
+            rejected = mirror.write_voice_packs(out, [clean, bad, unscanned])
             with open(os.path.join(out, mirror.VOICES_FILE), encoding="utf-8") as f:
                 listed = json.load(f)
             with open(os.path.join(out, mirror.VOICES_PAGE), encoding="utf-8") as f:
@@ -91,6 +93,23 @@ class VoiceScanTests(unittest.TestCase):
                 self.scan(cache, 2000 + mirror.VT_PENDING_RECHECK_SECONDS)
         self.assertEqual([f"urls/{url_id}", f"files/{SHA}"], self.calls)
         self.assertEqual(f"https://www.virustotal.com/gui/file/{SHA}", self.voice["vtScanUrl"])
+
+    def test_english_voices_are_asked_about_first(self):
+        other = mirror.voice_record(dict(neural(), download_url="https://nvda.ru/a.nvda-addon"))
+        english = mirror.voice_record(dict(neural(), name="NeuralVoices-voice-Aria-Natural-English-United-States",
+                                           download_url="https://nvda.ru/b.nvda-addon"))
+        self.assertEqual([False, True], [mirror.is_english_voice(row) for row in (other, english)])
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(mirror, "VT_CALLS_PER_BUILD", 1),                 self.answer({f"urls/{mirror._vt_url_id('https://nvda.ru/b.nvda-addon')}": (200, {})}):
+            mirror.virustotal_scans([], now=10**9, cache_path=os.path.join(folder, "vt.json"), key="k",
+                                    voices=[other, english])
+        self.assertEqual([f"urls/{mirror._vt_url_id('https://nvda.ru/b.nvda-addon')}"], self.calls)
+
+    def test_a_stuck_submission_is_asked_about_weekly(self):
+        now = 10**9
+        fresh = {"checked": now - 3600, "submitted": now - 3600}
+        stuck = {"checked": now - 3600, "submitted": now - mirror.VT_STUCK_SECONDS}
+        self.assertEqual(mirror.VT_PENDING_RECHECK_SECONDS, mirror._vt_pending_wait(fresh, now))
+        self.assertEqual(mirror.VT_RESUBMIT_SECONDS, mirror._vt_pending_wait(stuck, now))
 
     def test_voices_wait_while_any_add_on_file_is_due(self):
         entry = {"name": "addon", "sha256": "b" * 64, "download_url": "https://h/a.nvda-addon"}
