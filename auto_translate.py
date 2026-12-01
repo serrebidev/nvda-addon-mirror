@@ -50,7 +50,7 @@ def log(message):
 
 #: Product names written as one word; splitting them would misname them.
 _JOINED_NAMES = (
-    "ChatGPT", "DeepL", "DropBox", "GitHub", "GitLab", "JavaScript", "LibreOffice",
+    "ChatGPT", "DeepL", "DropBox", "GemVDA", "GitHub", "GitLab", "JavaScript", "LibreOffice",
     "MathCAT", "MathPlayer", "OneDrive", "OneNote", "OpenAI", "OpenOffice",
     "PowerPoint", "PowerShell", "RHVoice", "SoundCloud", "SpeaKey", "TalkBack",
     "TeamTalk", "TeamViewer", "VoiceOver", "WhatsApp", "WiFi", "WordPad", "YouTube",
