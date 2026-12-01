@@ -1382,7 +1382,8 @@ def fetch_official_english_baseline(cached=None):
             if status == 304 and "baseline" in cached:
                 return cached["baseline"], dict(cached)
             continue
-        except (URLError, OSError):
+        # IncompleteRead: NV Access truncates bodies mid-transfer at times.
+        except (URLError, OSError, http.client.HTTPException):
             continue
         try:
             data = json.loads(raw.decode("utf-8-sig"))
@@ -1425,7 +1426,8 @@ def fetch_official_locale_translations(lang, baseline, cached=None):
             if status == 304 and "translations" in cached:
                 return cached["translations"], dict(cached)
             continue
-        except (URLError, OSError):
+        # IncompleteRead: NV Access truncates bodies mid-transfer at times.
+        except (URLError, OSError, http.client.HTTPException):
             continue
         try:
             data = json.loads(raw.decode("utf-8-sig"))

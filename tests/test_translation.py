@@ -156,6 +156,21 @@ class OfficialLocaleFetchTests(unittest.TestCase):
             )
         self.assertEqual(cached["translations"], translations)
 
+    def test_a_truncated_download_keeps_the_last_good_text(self):
+        truncated = http.client.IncompleteRead(b"[")
+        cached = {"translations": {"clock\tstable": {"description": "x"}}}
+        with mock.patch.object(
+            mirror, "http_get_conditional", side_effect=truncated
+        ):
+            translations, _record = mirror.fetch_official_locale_translations(
+                "fr", {}, cached
+            )
+            baseline, _record = mirror.fetch_official_english_baseline(
+                {"baseline": {"clock\tstable": {}}}
+            )
+        self.assertEqual(cached["translations"], translations)
+        self.assertEqual({"clock\tstable": {}}, baseline)
+
     def test_the_baseline_comes_from_the_stores_own_english(self):
         payload = json.dumps([addon("clock")]).encode()
         with mock.patch.object(
