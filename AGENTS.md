@@ -89,6 +89,10 @@ costs a full catalog copy per locale (~120 MB) and the site has a ceiling.
 Patches count. NV Access listed 2026.3.1 while it was still an RC; dropping
 2026.3.0 as "superseded" broke the store for all stable users from 2026-11-02.
 Check `{base}/en/all/{version}.json` for the version NVDA has actually shipped.
+The deployed site serves only `/<lang>/all/<major.minor.patch>.json` and
+`latest.json`; `ls /var/www/my_webapp/www/en/all` over SSH lists them. Never
+probe guessed paths (`stable/`, `2026.1.json`) with curl: five 404s in an hour
+trip the VPS fail2ban `nginx-error-rate` jail and ban the caller for 24 hours.
 
 `BACK_COMPAT_TO` rises on the first release of each year. An add-on whose
 `lastTestedNVDAVersion` is below it does not merely look stale — NVDA refuses
