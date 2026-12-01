@@ -39,6 +39,22 @@ class BrowsingTests(unittest.TestCase):
                 pass
 
         wx.Button = Button
+
+        class CheckBox(Button):
+            value = False
+
+            def SetValue(self, value):
+                self.value = value
+
+            def IsChecked(self):
+                return self.value
+
+            def MoveAfterInTabOrder(self, other):
+                self.after = other
+
+        wx.CheckBox = CheckBox
+        wx.EVT_CHECKBOX = object()
+        wx.ALIGN_CENTER_VERTICAL = 2
         handler = types.ModuleType("addonHandler")
         handler.initTranslation = lambda: None
         config = types.ModuleType("config")
@@ -448,6 +464,9 @@ class BrowsingTests(unittest.TestCase):
             for name in ("columnFilterCtrl", "channelFilterCtrl",
                          "includeIncompatibleCtrl", "enabledFilterCtrl"):
                 setattr(dialog, name, mock.Mock())
+            filters = dialog.includeIncompatibleCtrl.GetContainingSizer.return_value
+            filters.GetChildren.return_value = [
+                types.SimpleNamespace(GetWindow=lambda: dialog.includeIncompatibleCtrl)]
             closeButton = mock.Mock()
             dialog.FindWindowById = mock.Mock(return_value=closeButton)
             dialog.Layout = mock.Mock()
@@ -456,6 +475,11 @@ class BrowsingTests(unittest.TestCase):
             with mock.patch.object(builtins, "_", lambda text: text, create=True):
                 Dialog.__init__(dialog)
             source, web = [call.args[0] for call in footer.Add.call_args_list]
+            exclude = dialog._serrebiExcludeUnknownCtrl
+            self.assertEqual("E&xclude add-ons with unknown sort value", exclude.label)
+            self.assertIs(exclude, filters.Insert.call_args.args[1])
+            self.assertEqual(1, filters.Insert.call_args.args[0])
+            self.assertIs(dialog.includeIncompatibleCtrl, exclude.after)
             self.assertEqual("Filter so&urces and downloads...", source.label)
             self.assertEqual("View store on &web", web.label)
             settings = mock.Mock()
@@ -467,7 +491,7 @@ class BrowsingTests(unittest.TestCase):
                 dialog.addonListTabs, dialog.searchFilterCtrl, dialog._serrebiSearchScopeCtrl,
                 dialog.addonListView, details.descriptionTextCtrl, details.actionsButton,
                 details.otherDetailsTextCtrl, dialog.columnFilterCtrl, dialog.channelFilterCtrl,
-                dialog.includeIncompatibleCtrl, dialog.enabledFilterCtrl, external,
+                dialog.includeIncompatibleCtrl, exclude, dialog.enabledFilterCtrl, external,
                 source, web, settings, closeButton,
             ]
             focus = dialog.addonListTabs
@@ -693,3 +717,34 @@ class BrowsingTests(unittest.TestCase):
             self.assertEqual(["zero"], vm._getFilteredSortedIds())
             vm._filterString = "query"
             self.assertEqual(["unknown", "zero"], vm._getFilteredSortedIds())
+
+    def test_exclude_unknown_follows_the_active_sort(self):
+        from helper.globalPlugins import _addonStoreChangelogs
+
+        modules, plugin, _, ListVM, Settings, _, _, _, _ = self._makeAdapter()
+        modules["fakepkg._addonStoreChangelogs"] = _addonStoreChangelogs
+        self.module.__package__, self.module.__spec__ = "fakepkg", None
+        with mock.patch.dict(sys.modules, modules), mock.patch.dict(
+                sys.modules, {"config": self.config, "wx": self.module.wx}):
+            from helper.globalPlugins import _addonStoreKeys
+            sys.modules["fakepkg._addonStoreKeys"] = _addonStoreKeys
+            self.module.enable(plugin, Settings)
+            vm = ListVM()
+            vm._addonsFilteredOrdered = ["counted", "dated", "neither"]
+            vm._addons = {
+                "counted": types.SimpleNamespace(model=types.SimpleNamespace(_serrebiAssetDownloadCount=0)),
+                "dated": types.SimpleNamespace(model=types.SimpleNamespace(
+                    originalPublicationTime=1600000000000)),
+                "neither": types.SimpleNamespace(model=types.SimpleNamespace()),
+            }
+            vm._filterString = "query"
+            vm._sortByModelField = types.SimpleNamespace(name="displayName")
+            vm._serrebiDownloadSort = True
+            vm._serrebiFirstPublishedSort = None
+            self.assertEqual(["counted", "dated", "neither"], vm._getFilteredSortedIds())
+            vm._serrebiExcludeUnknown = True
+            self.assertEqual(["counted"], vm._getFilteredSortedIds())
+            vm._serrebiDownloadSort, vm._serrebiFirstPublishedSort = None, False
+            self.assertEqual(["dated"], vm._getFilteredSortedIds())
+            vm._serrebiFirstPublishedSort = None
+            self.assertEqual(["counted", "dated", "neither"], vm._getFilteredSortedIds())

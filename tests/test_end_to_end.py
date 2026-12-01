@@ -260,6 +260,16 @@ class Scenario:
             first_published_url=f"{own_repo}/releases/tag/v2",
             release_history=[mirror.history_record("2.0", "stable", 1600000000000, "Two.")],
         ))
+        # The pin's row has no count of its own; its repo listing has one.
+        serve(
+            mirror.FORGEJO_API + "/repos/serrebi/ownPinned/releases?limit=50",
+            json.dumps([{
+                "published_at": "2020-01-02T00:00:00Z",
+                "html_url": own_repo + "/releases/tag/v3", "tag_name": "v3",
+                "assets": [{"name": "ownPinned-3.0.nvda-addon",
+                            "browser_download_url": own_url, "download_count": 5}],
+            }]).encode(),
+        )
         # An author's release listing knows every release it ever made.
         self.owners[0]["release_history"] = [mirror.history_record(
             "0.9", "stable", 1600000000000, "First release.")]
@@ -515,6 +525,7 @@ class EndToEndTests(unittest.TestCase):
 
     def test_pin_inherits_proven_date_from_its_own_author_history(self):
         self.assertEqual(1600000000000, self.ids["ownPinned"]["originalPublicationTime"])
+        self.assertEqual(5, self.ids["ownPinned"]["assetDownloadCount"])
 
     def test_independent_catalog_inherits_first_date_from_an_author_release(self):
         rows = self.third.text("stores", "ru", "en", "all", "latest.json")

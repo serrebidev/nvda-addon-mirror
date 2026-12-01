@@ -145,7 +145,7 @@ https://nvda.serrebiradio.com
 Three ways to do this:
 
 1. **Install the helper add-on** — latest build:
-   [Download addonStoreMirror 1.16.0](https://git.serrebiradio.com/serrebi/nvda-addon-mirror/releases/download/v1.16.0/addonStoreMirror-1.16.0.nvda-addon).
+   [Download addonStoreMirror 1.16.1](https://git.serrebiradio.com/serrebi/nvda-addon-mirror/releases/download/v1.16.1/addonStoreMirror-1.16.1.nvda-addon).
    It sets `[addonStore] baseServerURL` to the mirror on startup and restores it
    when disabled — the same mechanism
    [nvdacn/NVDAUpdateMirror](https://github.com/nvdacn/NVDAUpdateMirror) uses.
@@ -234,6 +234,20 @@ before installing.
   the list. Searching temporarily pauses this filter. The sort choices include
   **Release file downloads** in both directions, with unknown values last in
   alphabetical order. You can show the count under **Columns to show**.
+  Counts come from each add-on's GitHub or Forgejo release listing, refreshed
+  daily, including add-ons the official store and BestMidi list. Files hosted
+  by nvda.ru or nvda.es use that catalog's own download counter. Files linked
+  straight from a GitHub branch (raw links) have no count: GitHub does not
+  count them.
+- **Exclude add-ons with unknown sort value.** A checkbox beside **Include
+  incompatible add-ons**, unchecked by default. When checked, add-ons with no
+  value for the current sort leave the list: no download count when sorting by
+  Release file downloads, no date when sorting by First published or Last
+  updated. Sorting by Name or Relevance hides nothing. Not every catalog
+  supplies every value, so this keeps a sorted list to the add-ons it can rank.
+  First published is the first release proven by the repository's listing.
+  For a raw link it is the first commit in the add-on's folder. Otherwise it
+  is the repository's creation date, except for forks.
 - **Copy name and sort.** In the add-on list, press Ctrl+Shift+C or choose
   **Copy name and sort information** from the context menu. It copies the
   name and the value the list is sorted by, one tab-separated line per

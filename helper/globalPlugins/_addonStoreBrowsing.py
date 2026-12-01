@@ -124,11 +124,28 @@ def _snapshot(dialog: Any) -> dict:
 		"incompatible": bool(store._filterIncludeIncompatible),
 		"sources": sorted(vm._serrebiSources) if getattr(vm, "_serrebiSources", None) is not None else None,
 		"downloadsOnly": getattr(vm, "_serrebiDownloadsOnly", False),
+		"excludeUnknown": getattr(vm, "_serrebiExcludeUnknown", False),
 		"selected": selected,
 		"dateSort": getattr(vm, "_serrebiDateSort", None),
 		"publicationSort": getattr(vm, "_serrebiFirstPublishedSort", None),
 		"downloadSort": getattr(vm, "_serrebiDownloadSort", None),
 	}
+
+
+def _sortValueUnknown(vm: Any, item: Any) -> bool:
+	"""True when the active sort has no value for this add-on in its catalog."""
+	from ._addonStoreChangelogs import downloadCount, publicationTime, updatedTime, _unknownSortText
+	from ._addonStoreKeys import _activeSortKey
+	key = _activeSortKey(vm)
+	if key == "downloadCount":
+		return downloadCount(item.model) is None
+	if key == "firstPublished":
+		return publicationTime(item.model) is None
+	if key == "lastUpdated":
+		return updatedTime(item.model) is None
+	if key in ("displayName", "searchRank"):
+		return False
+	return _unknownSortText(vm._getAddonFieldText(item, vm._sortByModelField))
 
 
 def _sortFields(vm: Any) -> list:
@@ -194,6 +211,7 @@ def _tabThroughStore(dialog, event):
 		dialog.columnFilterCtrl,
 		dialog.channelFilterCtrl,
 		dialog.includeIncompatibleCtrl,
+		getattr(dialog, "_serrebiExcludeUnknownCtrl", None),
 		dialog.enabledFilterCtrl,
 	]
 	footer = dialog.externalInstallButton.GetContainingSizer()
@@ -317,6 +335,9 @@ def enable(plugin: Any, settingsPanel: Any) -> None:
 				vm._serrebiSources = {source for source in sources if isinstance(source, str)} \
 					if isinstance(sources, list) else None
 				vm._serrebiDownloadsOnly = state.get("downloadsOnly") is True
+				vm._serrebiExcludeUnknown = state.get("excludeUnknown") is True
+				if getattr(dialog, "_serrebiExcludeUnknownCtrl", None):
+					dialog._serrebiExcludeUnknownCtrl.SetValue(vm._serrebiExcludeUnknown)
 				text = state.get("search", "")
 				text = text if isinstance(text, str) else ""
 				dialog.searchFilterCtrl.ChangeValue(text)
@@ -414,6 +435,7 @@ def enable(plugin: Any, settingsPanel: Any) -> None:
 			kwargs["openToTab"] = resolver(name)
 		originalInit(dialog, *args, **kwargs)
 		addStoreButtons(dialog)
+		addExcludeUnknown(dialog)
 		if getattr(dialog, "addonListTabs", None) is not None:
 			def navigate(event):
 				current = dialogRef()
@@ -540,6 +562,8 @@ def enable(plugin: Any, settingsPanel: Any) -> None:
 			addonId for addonId in ordered
 			if addonId in addons and (sources is None or _sourceKey(addons[addonId].model) in sources)
 		]
+		if getattr(vm, "_serrebiExcludeUnknown", False):
+			matching = [addonId for addonId in matching if not _sortValueUnknown(vm, addons[addonId])]
 		if getattr(vm, "_serrebiDownloadsOnly", False) and not (vm._filterString or "").strip():
 			from ._addonStoreChangelogs import downloadCount
 			return [addonId for addonId in matching if downloadCount(addons[addonId].model) is not None]
@@ -619,6 +643,36 @@ def enable(plugin: Any, settingsPanel: Any) -> None:
 		parent = control.GetParent()
 		if hasattr(parent, "columnFilterCtrl"):
 			parent.columnFilterCtrl.SetSelection(_sortFields(vm).index(field) * 2 + reverse)
+
+	def addExcludeUnknown(dialog):
+		incompatible = getattr(dialog, "includeIncompatibleCtrl", None)
+		sizer = incompatible.GetContainingSizer() if incompatible is not None else None
+		if sizer is None:
+			return
+		# Translators: Store checkbox. Hides add-ons whose catalog has no value for
+		# the current sort, such as no download count when sorting by downloads.
+		box = wx.CheckBox(incompatible.GetParent(), label=_("E&xclude add-ons with unknown sort value"))
+		box.SetValue(getattr(dialog._storeVM.listVM, "_serrebiExcludeUnknown", False))
+		windows = [item.GetWindow() for item in sizer.GetChildren()]
+		if incompatible in windows:
+			sizer.Insert(windows.index(incompatible) + 1, box, flag=wx.ALIGN_CENTER_VERTICAL | wx.LEFT, border=10)
+		else:
+			sizer.Add(box, flag=wx.ALIGN_CENTER_VERTICAL | wx.LEFT, border=10)
+		box.MoveAfterInTabOrder(incompatible)
+		dialog._serrebiExcludeUnknownCtrl = box
+		dialogRef = weakref.ref(dialog)
+		def toggle(evt):
+			dialog = dialogRef()
+			if dialog is None or not dialog:
+				return
+			vm = dialog._storeVM.listVM
+			vm._serrebiExcludeUnknown = box.IsChecked()
+			vm._serrebiPendingSelection = None
+			vm.applyFilter(vm._filterString or "")
+			save(dialog)
+			announceCount(dialog)
+		box.Bind(wx.EVT_CHECKBOX, toggle)
+		dialog.Layout()
 
 	def addStoreButtons(dialog):
 		externalInstall = getattr(dialog, "externalInstallButton", None)

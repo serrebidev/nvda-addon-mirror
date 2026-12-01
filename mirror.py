@@ -2601,18 +2601,26 @@ def carry_first_publication(before, after):
             entry["first_published_ms"], entry["first_published_url"] = found
 
 
-# ---- Extra first-publication proof (issue #110) ---------------------------
+# ---- Extra first-publication proof and download counts (issue #110) -------
 # Brandon approved two extra proof sources on 2026-11-30 for rows the owner
 # listings never dated: the source repository's own release listing (the
 # RU/BestMidi case) and the earliest NV Access store submission (the store
 # case). Both keep the whole-history standard: a listing that fills its page
-# may hide older releases and proves nothing.
+# may hide older releases and proves nothing. Rows still undated after both
+# fall back to the repository's creation date, forks excepted (owner,
+# 2026-11-30): a fork's date is the fork's, not the add-on's.
+#
+# The same listing carries each release file's download count, so rows the
+# owner listings gave no count (store, BestMidi, stale owner cache) take it
+# from here, refreshed daily. Listings only: no bundle is ever fetched.
 
 EXTRA_PROOF_CACHE_FILE = "firstPublicationProofs.json"
-#: Source-repo proofs fetched per build, further capped by the first-time
+#: Source-repo GitHub requests per build, further capped by the first-time
 #: budget above the GitHub quota reserve.
 EXTRA_PROOF_FETCH_BUDGET = 40
 EXTRA_PROOF_NEGATIVE_RETRY_SECONDS = 30 * 24 * 3600
+#: How old a cached download count may get before its listing is re-read.
+DOWNLOAD_COUNT_REFRESH_SECONDS = 24 * 3600
 
 
 def _source_repo(url):
@@ -2628,28 +2636,68 @@ def _source_repo(url):
     return host, repo
 
 
-def _repo_first_release(host, repo):
-    """Earliest (ms, URL) proven by the repo's whole release listing."""
+def _repo_listing(host, repo, etag=None):
+    """The repo's release listing as {"ms", "url", "counts", "etag"}.
+
+    "ms"/"url" is the earliest release proven by a whole listing (absent when
+    the page is full); "counts" maps each release file URL to its downloads.
+    A 304 for ``etag`` returns {"unchanged": True}: nothing to re-read.
+    """
     if host == "github":
         page = GITHUB_RELEASE_PAGE
-        releases = _github_json(
-            f"{GITHUB_API}/repos/{repo}/releases?per_page={page}")
+        releases, etag, unchanged = _github_json_conditional(
+            f"{GITHUB_API}/repos/{repo}/releases?per_page={page}", etag)
     else:
         page = FORGEJO_RELEASE_PAGE
-        headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
-        if FORGEJO_TOKEN:
-            headers["Authorization"] = f"token {FORGEJO_TOKEN}"
-        releases = http_get_json(
-            f"{FORGEJO_API}/repos/{repo}/releases?limit={page}",
-            headers=headers)
+        releases, etag, unchanged = _forgejo_json_conditional(
+            f"{FORGEJO_API}/repos/{repo}/releases?limit={page}", etag)
+    if unchanged:
+        return {"unchanged": True}
     if not isinstance(releases, list):
-        return None
+        return {"counts": {}}
+    counts = {}
+    latest = next((
+        release for release in releases
+        if not release.get("draft") and not release.get("prerelease")
+    ), None)
+    for release in releases:
+        for asset in release.get("assets") or []:
+            url = asset.get("browser_download_url")
+            count = asset.get("download_count")
+            if isinstance(url, str) and type(count) is int and count >= 0:
+                counts[url] = count
+                # Rows may link GitHub's moving "latest" alias instead.
+                if release is latest and host == "github" and asset.get("name"):
+                    counts[f"https://github.com/{repo}/releases/latest/download/"
+                           f"{asset['name']}"] = count
+    result = {"counts": counts, "etag": etag}
     dated = [
         (parse_iso8601_to_ms(published), url)
         for published, url in _first_releases(releases, page).values()
     ]
     dated = [item for item in dated if item[0]]
-    return min(dated) if dated else None
+    if dated:
+        result["ms"], result["url"] = min(dated)
+    return result
+
+
+def _repo_first_release(host, repo):
+    """Earliest (ms, URL) proven by the repo's whole release listing."""
+    listing = _repo_listing(host, repo)
+    return (listing["ms"], listing["url"]) if "ms" in listing else None
+
+
+def _repo_creation(host, repo):
+    """(created ms, repo URL, is fork) from the repository record."""
+    if host == "github":
+        record = _github_json(f"{GITHUB_API}/repos/{repo}")
+    else:
+        record = _forgejo_json(f"{FORGEJO_API}/repos/{repo}")
+    if not isinstance(record, dict):
+        return None, None, False
+    url = record.get("html_url") or ""
+    stamp = parse_iso8601_to_ms(record.get("created_at"))
+    return (stamp if url.startswith("https://") else None), url, bool(record.get("fork"))
 
 
 def _store_first_submission(out_dir, addon_id):
@@ -2672,74 +2720,213 @@ def _store_first_submission(out_dir, addon_id):
     return first["date"], url
 
 
-def apply_extra_first_publication(entries, out_dir, now=None):
-    """Date rows the owner listings left undated, from the approved proofs.
+def _is_release_url(url):
+    return "/releases/download/" in url or "/releases/latest/download/" in url
 
-    Proofs are cached in the output directory: a first publication never
-    changes, so a proven repo is never fetched again; a repo that proved
-    nothing is retried monthly. GitHub fetches stay inside the first-time
-    budget above the quota reserve and are paced like every GitHub call.
+
+def _raw_file_folder(url):
+    """("owner/repo", folder) for a file served from a GitHub branch, else None.
+
+    Covers raw.githubusercontent.com and github.com .../raw/... links. The
+    folder is the file's directory ("" at the root); version bumps rename
+    the file, so the folder is what stays the add-on's.
+    """
+    match = re.match(
+        r"https://raw\.githubusercontent\.com/([^/]+)/([^/]+)/([^?#]+)$", url or "")
+    if not match:
+        match = re.match(
+            r"https://github\.com/([^/]+)/([^/]+)/(?:raw|blob)/([^?#]+)", url or "")
+    if not match:
+        return None
+    rest = match.group(3).split("/")
+    rest = rest[3:] if rest[:2] == ["refs", "heads"] else rest[1:]
+    if not rest:
+        return None
+    return f"{match.group(1)}/{match.group(2)}", "/".join(rest[:-1])
+
+
+def _folder_first_commit(repo, folder):
+    """(ms, commit URL) of the oldest commit touching ``folder``.
+
+    The commit listing is newest first; its Link header names the last page,
+    which with one commit per page holds the oldest. Two requests at most.
+    """
+    url = f"{GITHUB_API}/repos/{repo}/commits?per_page=1"
+    if folder:
+        url += "&path=" + quote(folder)
+    with urlopen(Request(url, headers=_github_headers()), timeout=120) as response:
+        commits = json.loads(response.read().decode("utf-8-sig"))
+        link = response.headers.get("Link") or ""
+    last = re.search(r'<([^>]+)>;\s*rel="last"', link)
+    if last:
+        commits = _github_json(last.group(1))
+    if not isinstance(commits, list) or not commits:
+        return None
+    commit = commits[-1]
+    stamp = parse_iso8601_to_ms(
+        ((commit.get("commit") or {}).get("committer") or {}).get("date"))
+    html = commit.get("html_url") or ""
+    return (stamp, html) if stamp and html.startswith("https://") else None
+
+
+def _entry_repo(entry):
+    """The repo holding a row's release file, else its source repo."""
+    url = entry.get("download_url") or ""
+    if _is_release_url(url):
+        parsed = _source_repo(url)
+        if parsed:
+            return parsed
+    return _source_repo(entry.get("source_url") or "")
+
+
+def _needs_count(entry):
+    count = entry.get("asset_download_count")
+    return not (type(count) is int and count >= 0) \
+        and _is_release_url(entry.get("download_url") or "")
+
+
+def apply_extra_first_publication(entries, out_dir, now=None):
+    """Date and count rows the owner listings left without, from approved proofs.
+
+    Cached in the output directory. A proven first publication and a repo's
+    creation date never change, so neither is fetched twice; a listing that
+    proved nothing is retried monthly; a listing serving download counts is
+    re-read daily. GitHub fetches stay inside the first-time budget above
+    the quota reserve and are paced like every GitHub call.
     """
     now = time.time() if now is None else now
     entries = list(entries)
-    missing = [entry for entry in entries if not entry.get("first_published_ms")]
-    if not missing:
-        return
-    for entry in missing:
-        if entry.get("source") == "official":
+    for entry in entries:
+        if not entry.get("first_published_ms") and entry.get("source") == "official":
             proof = _store_first_submission(out_dir, entry.get("name") or "")
             if proof:
                 entry["first_published_ms"], entry["first_published_url"] = proof
+    folders = {}
+    for entry in entries:
+        found = None if entry.get("first_published_ms") \
+            else _raw_file_folder(entry.get("download_url") or "")
+        if found:
+            folders.setdefault(found, []).append(entry)
+    wanted = {}
+    for entry in entries:
+        undated = not entry.get("first_published_ms")
+        if not undated and not _needs_count(entry):
+            continue
+        parsed = _entry_repo(entry)
+        if parsed:
+            wanted.setdefault(parsed, []).append(entry)
+    if not wanted and not folders:
+        return
     cache_path = os.path.join(out_dir, EXTRA_PROOF_CACHE_FILE)
     cache = load_json_cache(cache_path)
-    budget = min(EXTRA_PROOF_FETCH_BUDGET, _github_first_time_budget())
+    budget = [min(EXTRA_PROOF_FETCH_BUDGET, _github_first_time_budget())]
     changed = False
-    for entry in missing:
-        if entry.get("first_published_ms"):
-            continue
-        parsed = _source_repo(entry.get("source_url") or "")
-        if not parsed:
-            continue
-        host, repo = parsed
-        key = f"{host}:{repo.casefold()}"
+
+    def fetch(host, repo, call, cost=1):
+        if host == "github":
+            if budget[0] < cost:
+                return False, None
+            budget[0] -= cost
+        try:
+            return True, call(host, repo)
+        except HTTPError as exc:
+            exc.close()
+            if exc.code == 404:
+                return True, None
+            log(f"source repo {repo}: HTTP {exc.code}; retrying next build")
+        except Exception as exc:  # noqa: BLE001 - one repo must not fail the build
+            log(f"source repo {repo}: {exc}; retrying next build")
+        return False, None
+
+    def key_of(parsed):
+        return f"{parsed[0]}:{parsed[1].casefold()}"
+
+    # A file served from a branch has no release to prove a date: the oldest
+    # commit in its folder is when the repo first carried it. This runs
+    # before the repo-creation fallback, which would give a monorepo
+    # (paulber007/AllMyNVDAAddons) one date for every add-on.
+    for (repo, folder), rows in folders.items():
+        key = f"commit:github:{repo.casefold()}:{folder}"
         hit = cache.get(key)
-        stale_negative = (
-            hit is not None and not hit.get("ms")
-            and now - hit.get("checked", 0) > EXTRA_PROOF_NEGATIVE_RETRY_SECONDS
-        )
-        if hit is None or stale_negative:
-            if host == "github":
-                if budget <= 0:
-                    continue
-                budget -= 1
-            try:
-                proof = _repo_first_release(host, repo)
-            except HTTPError as exc:
-                exc.close()
-                if exc.code != 404:
-                    log(f"first-publication proof for {repo}: HTTP {exc.code}; "
-                        "retrying next build")
-                    continue
-                proof = None
-            except Exception as exc:  # noqa: BLE001 - one repo must not fail the build
-                log(f"first-publication proof for {repo}: {exc}; retrying next build")
+        if hit is None or (not hit.get("ms") and now - hit.get("checked", 0)
+                           > EXTRA_PROOF_NEGATIVE_RETRY_SECONDS):
+            done, proof = fetch(
+                "github", repo,
+                lambda _host, repo, folder=folder: _folder_first_commit(repo, folder),
+                cost=2)
+            if not done:
                 continue
-            cache[key] = (
-                {"ms": proof[0], "url": proof[1]} if proof else {"checked": now}
-            )
-            hit = cache[key]
+            hit = cache[key] = (
+                {"ms": proof[0], "url": proof[1]} if proof else {"checked": now})
             changed = True
         if hit.get("ms"):
-            entry["first_published_ms"] = hit["ms"]
-            entry["first_published_url"] = hit["url"]
+            for entry in rows:
+                entry["first_published_ms"] = hit["ms"]
+                entry["first_published_url"] = hit["url"]
+
+    # Never-read repos first, then the stalest.
+    order = sorted(wanted, key=lambda parsed: (
+        key_of(parsed) in cache, cache.get(key_of(parsed), {}).get("checked", 0)))
+    for parsed in order:
+        host, repo = parsed
+        key = key_of(parsed)
+        # The folder pass above may have dated some rows since.
+        rows = [entry for entry in wanted[parsed]
+                if not entry.get("first_published_ms") or _needs_count(entry)]
+        if not rows:
+            continue
+        hit = cache.get(key)
+        age = now - (hit or {}).get("checked", 0)
+        due = hit is None or (
+            any(_needs_count(entry) for entry in rows)
+            and age > DOWNLOAD_COUNT_REFRESH_SECONDS
+        ) or (
+            not hit.get("ms") and age > EXTRA_PROOF_NEGATIVE_RETRY_SECONDS
+            and any(not entry.get("first_published_ms") for entry in rows)
+        )
+        if due:
+            etag = (hit or {}).get("etag")
+            done, listing = fetch(
+                host, repo, lambda host, repo: _repo_listing(host, repo, etag))
+            if done:
+                hit = dict(hit or {})
+                hit["checked"] = now
+                listing = listing or {}
+                if not listing.get("unchanged"):
+                    hit["counts"] = listing.get("counts", {})
+                    hit["etag"] = listing.get("etag")
+                    if listing.get("ms"):
+                        hit["ms"], hit["url"] = listing["ms"], listing["url"]
+                cache[key] = hit
+                changed = True
+        if hit is None:
+            continue
+        if not hit.get("ms") and "created" not in hit and any(
+                not entry.get("first_published_ms") for entry in rows):
+            done, record = fetch(host, repo, _repo_creation)
+            if done:
+                created, url, fork = record or (None, None, False)
+                hit["created"] = None if fork else created
+                hit["createdURL"] = url
+                changed = True
+        # Catalogs do not always match GitHub's owner/repo capitalisation.
+        counts = {url.casefold(): count for url, count in (hit.get("counts") or {}).items()}
+        for entry in rows:
+            url = (entry.get("download_url") or "").casefold()
+            if _needs_count(entry) and url in counts:
+                entry["asset_download_count"] = counts[url]
+            if entry.get("first_published_ms"):
+                continue
+            if hit.get("ms"):
+                entry["first_published_ms"] = hit["ms"]
+                entry["first_published_url"] = hit["url"]
+            elif hit.get("created") and hit.get("createdURL"):
+                entry["first_published_ms"] = hit["created"]
+                entry["first_published_url"] = hit["createdURL"]
     if changed:
         os.makedirs(out_dir, exist_ok=True)
         with open(cache_path, "w", encoding="utf-8") as f:
             json.dump(cache, f)
-    dated = sum(1 for entry in missing if entry.get("first_published_ms"))
-    if dated:
-        log(f"First publication: {dated} more add-ons dated from approved "
-            "extra proofs (issue #110)")
 
 
 # ---- Version history ------------------------------------------------------
@@ -4473,6 +4660,23 @@ def fetch_bestmidi():
     return entries
 
 
+def catalog_download_count(link):
+    """A RU/ES catalog link's own download counter, for files it hosts.
+
+    Both catalogs count clicks on their link. For a GitHub or Forgejo release
+    file that is only a share of the downloads, so the release listing's
+    count is used there instead (apply_extra_first_publication).
+    """
+    url = (link.get("link") or "").strip()
+    if _is_release_url(url):
+        return None
+    value = link.get("downloads")
+    if type(value) is int:
+        return value if value >= 0 else None
+    value = str(value or "").strip()
+    return int(value) if value.isdigit() else None
+
+
 def fetch_ru():
     data = http_get_json(RU_ADDONS_URL)
     entries = []
@@ -4501,6 +4705,7 @@ def fetch_ru():
                 "changelog": clean_text(link.get("changelog")),
                 "download_url": (link.get("link") or "").strip(),
                 "submission_ms": parse_ru_modified(link.get("modified")),
+                "asset_download_count": catalog_download_count(link),
                 "min_nvda": parse_api_version(link.get("minimum")),
                 "last_tested": parse_api_version(link.get("lasttested")),
                 "category": (item.get("category") or "").strip().lower(),
@@ -4556,6 +4761,7 @@ def fetch_es():
                     "changelog": "",
                     "download_url": (link.get("link") or "").strip(),
                     "submission_ms": parse_es_modified(link.get("modified")),
+                    "asset_download_count": catalog_download_count(link),
                     "min_nvda": parse_api_version(link.get("minimum")),
                     "last_tested": parse_api_version(link.get("lasttested")),
                     "source": "es",

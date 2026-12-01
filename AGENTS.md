@@ -134,13 +134,13 @@ rechecks that URL once per distinct claim. A stale hash is NVDA's "checksum
 failed". The key is `VT_API_KEY` in `/etc/nvda-addon-mirror.env` on the
 server only.
 
-## First publication comes only from a whole release history
+## First publication: whole release history first, repo creation last
 
 `originalPublicationTime` (helper column "First published", opt-in) is the
 oldest release carrying that asset family, read from the release listing the
 owner sources already fetch (`GITHUB_RELEASE_PAGE` 100, `FORGEJO_RELEASE_PAGE`
 50). A full page may hide older releases, so it publishes nothing rather than
-a wrong date. Never page further or guess from repo `created_at`: the
+a wrong date. Never page further: the
 official store's `submissionTime` is the listed version's date, not the first.
 `_needs_release_history()` forces one full listing per cached repo, once.
 
@@ -151,7 +151,24 @@ once per repo inside the first-time quota budget and cached in
 `public/firstPublicationProofs.json`), and, for rows the official store
 won, the earliest date in the published history file — every record there
 is an NV Access submission, so the earliest is the first store submission.
-Nothing else counts: no repo `created_at`, no mirror-first-seen dates.
+A file served from a branch (raw.githubusercontent.com, `.../raw/...`) has
+no release: it takes the oldest commit touching its folder
+(`_folder_first_commit()`, two requests, once per folder). The folder, not
+the file, because version bumps rename the file. Rows still undated after
+all that take the repo's `created_at` (owner, 2026-11-30), fetched once per
+repo, never for a fork (a fork's date is the fork's). It may predate the
+first release, and a monorepo gives every add-on one date; the owner
+accepted that. Nothing else counts: no mirror-first-seen dates.
+
+The same source-repo listing carries `download_count` per release file. Rows
+the owner listings gave no count take it from there, re-read at most every
+`DOWNLOAD_COUNT_REFRESH_SECONDS` (24h) with the stored ETag, and only while
+a row needs it. It is the listing JSON, never the file, so authors' counters
+are untouched. The RU and nvda.es feeds carry their own `downloads` per link;
+`catalog_download_count()` uses it only for files they host, because for a
+release file it counts only clicks through that catalog. GitHub keeps no
+count for branch files and the traffic API is owner-only, so raw links stay
+unknown (checked 2026-11-30).
 
 ## Version history files are their own cache
 
