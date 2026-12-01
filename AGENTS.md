@@ -222,8 +222,11 @@ catalog NVDA fetches from the mirror, so NVDA caches, installs and
 update-checks voices like any add-on; `cacheHash` covers the voice rows.
 Publish a voices file for every version the catalog has: a missing one is a
 404 per helper fetch, and fail2ban bans after five. A voice never takes an
-add-on's ID. The helper hides rows whose storeSource is `VOICE_SOURCE_LABEL`
-from Available and Incompatible and lists them on the Voice packs tab;
+add-on's ID. The helper treats a row as a voice when its storeSource is
+`VOICE_SOURCE_LABEL` or its ID matches `_VOICE_PREFIX` (any source, such as
+RHVoice's own GitHub releases; `VOICE_ID` in the helper must stay equal, a
+test checks), hides it from Available and Incompatible, lists it on the Voice
+packs tab, and drops a voices.json copy with the same link or ID;
 Installed and Updatable keep them. `voices.json` rows keep `sha256: ""` for
 older helpers, whose tab skips NVDA's checksum only for those links.
 

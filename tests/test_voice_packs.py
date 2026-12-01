@@ -362,6 +362,29 @@ class HelperVoiceTests(unittest.TestCase):
         self.assertIs(catalog, self.module.mergeVoiceCatalog(catalog, b"{}"))
         self.assertIs(catalog, self.module.mergeVoiceCatalog(catalog, json.dumps([dict(addon)]).encode()))
 
+    def test_a_voice_pack_from_any_source_is_a_voice_and_hides_its_copy(self):
+        status = types.SimpleNamespace(
+            _StatusFilterKey=types.SimpleNamespace(AVAILABLE="available"), _statusFilters={"available": {"ok"}},
+            getStatus=lambda model, _key: "ok")
+        channels = types.SimpleNamespace(_channelFilters={"all": {"stable"}})
+        lists = types.SimpleNamespace(AddonListItemVM=lambda model, status: types.SimpleNamespace(model=model))
+        github = types.SimpleNamespace(addonId="RHVoice-voice-English-Slt", URL="https://github.com/x/slt.nvda-addon",
+                                       channel="stable")
+        setattr(github, self.module.MODEL_SOURCE_ATTRIBUTE, "GitHub author release")
+        clock = types.SimpleNamespace(addonId="clock", URL="https://example.invalid/c.nvda-addon", channel="stable")
+        self.assertEqual([True, False], [self.module.VoicePacks.isCatalogVoice(m) for m in (github, clock)])
+        packs = self.module.VoicePacks()
+        packs.models = [types.SimpleNamespace(addonId="RHVoice-voice-English-SLT", URL="https://nvda.ru/slt.nvda-addon",
+                                              channel="stable")]
+        store = types.SimpleNamespace(_filterChannelKey="all", _filterByEnabledKey=lambda model: True,
+                                      _availableAddons={"stable": {"slt": github, "clock": clock}})
+        rows = packs.rows(store, lists, status, channels,
+                          [types.SimpleNamespace(model=github), types.SimpleNamespace(model=clock)])
+        self.assertEqual([github], [item.model for item in rows])
+
+    def test_the_helper_matches_the_mirrors_voice_ids(self):
+        self.assertEqual(mirror._VOICE_PREFIX.pattern, self.module.VOICE_ID.pattern)
+
     def test_the_helper_names_the_mirrors_voice_source(self):
         self.assertEqual(mirror.VOICE_SOURCE_LABEL, self.module.VOICE_SOURCE)
         plugin = (VOICES_PATH.parent / "addonStoreMirror.py").read_text(encoding="utf-8")

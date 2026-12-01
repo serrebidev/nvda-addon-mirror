@@ -11,6 +11,7 @@ filters and Install action.
 import builtins
 import importlib
 import json
+import re
 import threading
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
@@ -22,6 +23,12 @@ VOICES = "VOICES"
 VOICE_SOURCE = "NVDA Add-ons RU voice packs"
 #: Where the helper keeps a model's storeSource (addonStoreMirror.MODEL_SOURCE_ATTRIBUTE).
 MODEL_SOURCE_ATTRIBUTE = "_serrebiStoreSource"
+#: Voice and speech-model IDs from any source, such as RHVoice's own GitHub
+#: releases (mirror._VOICE_PREFIX; a test keeps the two equal).
+VOICE_ID = re.compile(
+	r"(?i)^(?:NeuralVoices-voice-|RHVoice-(?:voice|language)-|"
+	r"vocalizer(?:-expressive2?)?-voice-|SileroTTS-model-|VoskSTT-model-|VoskTTS-model-)"
+)
 VOICES_URL = "https://nvda.serrebiradio.com/voices.json"
 MAX_VOICES_BYTES = 8 * 1024 * 1024
 
@@ -93,8 +100,9 @@ class VoicePacks:
 
 	@staticmethod
 	def isCatalogVoice(model):
-		"""A Store catalog row the mirror marks as an nvda.ru voice."""
-		return getattr(model, MODEL_SOURCE_ATTRIBUTE, "") == VOICE_SOURCE
+		"""A Store catalog voice: an nvda.ru voice row, or any voice pack by its ID."""
+		return (getattr(model, MODEL_SOURCE_ATTRIBUTE, "") == VOICE_SOURCE
+			or bool(VOICE_ID.match(str(getattr(model, "addonId", "") or ""))))
 
 	def load(self, onLoaded):
 		"""Start loading unless loaded or loading; onLoaded() runs on the GUI thread."""
@@ -135,14 +143,18 @@ class VoicePacks:
 		"""
 		available = status._StatusFilterKey.AVAILABLE
 		result = [item for item in catalogRows if self.isCatalogVoice(item.model)]
-		# Every catalog voice, filtered or not, so a search never brings back its voices.json copy.
-		inCatalog = {getattr(model, "URL", None)
+		# Every catalog voice, filtered or not, so a search never brings back its
+		# voices.json copy. A copy matches by link, or by ID when another source
+		# (RHVoice's GitHub releases) publishes the same voice.
+		catalogVoices = [model
 			for channel in (getattr(store, "_availableAddons", None) or {}).values()
-			for model in channel.values() if self.isCatalogVoice(model)}
-		inCatalog.update(getattr(item.model, "URL", None) for item in result)
-		inCatalog.discard(None)
+			for model in channel.values() if self.isCatalogVoice(model)]
+		catalogVoices += [item.model for item in result]
+		urls = {getattr(model, "URL", None) for model in catalogVoices} - {None}
+		ids = {str(getattr(model, "addonId", "") or "").casefold() for model in catalogVoices} - {""}
 		for model in self.models or ():
-			if getattr(model, "URL", None) in inCatalog:
+			if (getattr(model, "URL", None) in urls
+					or str(getattr(model, "addonId", "") or "").casefold() in ids):
 				continue
 			state = status.getStatus(model, available)
 			if (state in status._statusFilters[available]
