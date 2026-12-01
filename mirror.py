@@ -42,6 +42,8 @@ from urllib.error import HTTPError, URLError
 from email.utils import parsedate_to_datetime
 from urllib.parse import quote, unquote, urlencode, urlsplit, urlunsplit
 
+from helper.globalPlugins._addonStoreVersions import prereleaseChannel, versionKey
+
 BESTMIDI_URL = "https://bestmidi.com/addons/addons.json"
 RU_ADDONS_URL = "https://nvda-addons.ru/get.php?addonslist"
 ES_ADDONS_URLS = [
@@ -492,6 +494,9 @@ def sanitize_version(version):
     """
     if not version:
         return None
+    release = versionKey(version)
+    if release is not None:
+        return release[0][:3]
     runs = _INT_RUN_RE.findall(version)
     if not runs:
         return None
@@ -499,6 +504,11 @@ def sanitize_version(version):
     while len(nums) < 3:
         nums.append(0)
     return (nums[0], nums[1], nums[2])
+
+
+def _release_order(version):
+    """Keep the catalog's numeric fallback for nonstandard version names."""
+    return versionKey(version) or (sanitize_version(version) or (0, 0, 0), 4, 0)
 
 
 #: Characters Windows forbids in a file name, plus control characters.
@@ -590,13 +600,21 @@ def apply_manifest_claims(entries, hashcache):
         if not isinstance(cached, dict):
             continue
         version = (cached.get("manifest_version") or "").strip()
-        # NVDA's own parse: a version it cannot read is left to the catalog.
-        if (_NVDA_VERSION_RE.fullmatch(version)
-                and sanitize_version(version) != sanitize_version(entry.get("version"))):
+        # A numeric manifest version corrects a stale catalog claim. Keep a
+        # release's advertised suffix if the manifest gives only its base.
+        stage_channel = (prereleaseChannel(version)
+                         if sanitize_version(version) == sanitize_version(entry.get("version"))
+                         else None)
+        if ((stage_channel and _release_order(version) != _release_order(entry.get("version")))
+                or (_NVDA_VERSION_RE.fullmatch(version)
+                    and sanitize_version(version) != sanitize_version(entry.get("version")))):
             log(f"{entry.get('name')}: version {entry.get('version')!r} -> "
                 f"{version!r} (bundle manifest)")
             entry.setdefault("catalog_version", entry.get("version"))
             entry["version"] = version
+            corrected += 1
+        if stage_channel and (entry.get("channel") or "stable") == "stable":
+            entry["channel"] = stage_channel
             corrected += 1
         for field, key in (("min_nvda", "manifest_min_nvda"),
                            ("last_tested", "manifest_last_tested")):
@@ -2142,8 +2160,9 @@ def _version_from_filename(download_name):
     if not stem:
         return None
     match = re.search(
-        r"(?<![0-9A-Za-z])[vV]?(\d+(?:[._]\d+){1,3})(?:[-_.](?:dev|beta|rc|rs)\d*)?$",
-        stem,
+        r"(?<![0-9A-Za-z])v?(\d+(?:[._]\d+){1,3}"
+        r"(?:[-_.]?(?:dev|alpha|a|beta|b|rc|preview|pre|snapshot|nightly)[-_.]?\d*)?)"
+        r"(?:[-_.]rs\d*)?$", stem, re.IGNORECASE,
     )
     if not match:
         return None
@@ -2218,7 +2237,7 @@ def _select_pinned_version(manifest_version, asset_name, release_tag):
     ):
         parsed = sanitize_version(value)
         if parsed is not None:
-            candidates.append((parsed, value))
+            candidates.append((_release_order(value), value))
     if not candidates:
         # Nothing numeric anywhere. The add-on's own manifest is still a
         # better display string than the asset filename, which is often just
@@ -2472,7 +2491,7 @@ def _asset_family(filename):
     stem = re.sub(r"\.nvda-addon$", "", filename or "", flags=re.IGNORECASE)
     family = re.sub(
         r"(?i)(?:[-_.](?:v(?:ersion)?)?)?\d+(?:[._-]\d+)*"
-        r"(?:[-_.]?(?:alpha|beta|b|rc|dev)\d*)?$",
+        r"(?:[-_.]?(?:alpha|a|beta|b|rc|dev|preview|pre|snapshot|nightly)[-_.]?\d*)?$",
         "",
         stem,
     ).rstrip("-_. ")
@@ -3002,7 +3021,8 @@ def history_record(version, channel, date_ms, changelog, url=""):
 def _history_key(record):
     """One record per release: "v1.2", "1.2" and "1.2.0" are one version."""
     version = record.get("version") or ""
-    return (sanitize_version(version) or version.casefold(), record.get("channel") or "stable")
+    key = _release_order(version) if sanitize_version(version) is not None else version.casefold()
+    return (key, record.get("channel") or "stable")
 
 
 def merge_history(*sources):
@@ -3034,7 +3054,7 @@ def merge_history(*sources):
     # date alone can put an old release on top.
     ordered = sorted(
         merged.values(),
-        key=lambda record: (sanitize_version(record["version"]) or (0, 0, 0), record["date"]),
+        key=lambda record: (_release_order(record["version"]), record["date"]),
         reverse=True,
     )
     return ordered[:HISTORY_LIMIT]
@@ -3046,7 +3066,6 @@ def _release_histories(releases):
     for release in releases:
         if release.get("draft", release.get("isDraft", False)):
             continue
-        channel = "beta" if release.get("prerelease", release.get("isPrerelease", False)) else "stable"
         tag = release.get("tag_name") or release.get("tagName") or ""
         raw_assets = release.get("assets", release.get("releaseAssets", []))
         if isinstance(raw_assets, dict):
@@ -3055,9 +3074,11 @@ def _release_histories(releases):
             asset_name = asset.get("name") or ""
             if not asset_name.casefold().endswith(".nvda-addon"):
                 continue
-            version = _version_from_filename(asset_name) or re.sub(r"^[vV]", "", tag)
+            asset_version = _version_from_filename(asset_name)
+            version = asset_version or re.sub(r"^[vV]", "", tag)
             if not version:
                 continue
+            channel = _release_channel(release, asset_version, tag)
             histories.setdefault(_asset_family(_windows_asset_name(asset_name)), []).append(
                 history_record(
                     version, channel,
@@ -3222,7 +3243,12 @@ def _needs_release_history(state):
              # listing gives the history file every earlier release, and
              # (since helper 1.12.0) each release's download link.
              or "history" not in candidate
-             or any("url" not in record for record in candidate["history"]))
+             or any("url" not in record for record in candidate["history"])
+             # Refresh only cached listings with evidence of a prerelease.
+             or (candidate.get("highest_asset") != "release-version"
+                 and any(record.get("channel") in ("beta", "dev")
+                         or prereleaseChannel(_version_from_filename(urlsplit(record.get("url") or "").path))
+                         for record in candidate["history"])))
         for candidate in (state.get("candidates") or [])
     )
 
@@ -3257,6 +3283,11 @@ def _first_releases(releases, page_size):
     return {family: (published, url) for family, (_stamp, published, url) in first.items()}
 
 
+def _release_channel(release, asset_version, tag):
+    return (prereleaseChannel(asset_version) or prereleaseChannel(tag)
+            or ("beta" if release.get("prerelease", release.get("isPrerelease", False)) else "stable"))
+
+
 def _release_asset_candidates_from_records(repo, releases, page_size=None):
     """Normalize REST or GraphQL release records into selected asset families."""
     first = _first_releases(releases, page_size)
@@ -3265,32 +3296,22 @@ def _release_asset_candidates_from_records(repo, releases, page_size=None):
     for release in releases:
         if release.get("draft", release.get("isDraft", False)):
             continue
-        channel = (
-            "beta"
-            if release.get("prerelease", release.get("isPrerelease", False))
-            else "stable"
-        )
+        tag = release.get("tag_name") or release.get("tagName") or ""
         raw_assets = release.get("assets", release.get("releaseAssets", []))
         if isinstance(raw_assets, dict):
             raw_assets = raw_assets.get("nodes", [])
-        # A release can carry several builds of one family, listed by name
-        # (josephsl/wintenApps 26.11: 26.11.1, 26.11, 26.12). The first seen
-        # wins below, so the highest filename version must come first.
-        raw_assets = sorted(
-            raw_assets,
-            key=lambda asset: sanitize_version(
-                _version_from_filename(asset.get("name"))
-            ) or (0, 0, 0),
-            reverse=True,
-        )
         for asset in raw_assets:
             asset_name = asset.get("name") or ""
             if not asset_name.casefold().endswith(".nvda-addon"):
                 continue
             if _windows_asset_name(asset_name) != asset_name:
                 continue
+            version = _version_from_filename(asset_name)
+            channel = _release_channel(release, version, tag)
             key = (channel, _asset_family(asset_name))
-            if key in selected:
+            previous = selected.get(key)
+            if previous and (not version or _release_order(version)
+                             <= _release_order(_version_from_filename(previous["asset_name"]))):
                 continue
             selected[key] = {
                 "repo": repo,
@@ -3310,27 +3331,27 @@ def _release_asset_candidates_from_records(repo, releases, page_size=None):
                         asset.get("size"),
                     )
                 ),
-                "release_tag": release.get("tag_name") or release.get("tagName") or "",
+                "release_tag": tag,
                 "published_at": release.get("published_at") or release.get("publishedAt"),
                 "changelog": release.get("body") or release.get("description") or "",
                 # None when the listing cannot prove which release came first.
                 "first_published_at": first.get(key[1], (None, None))[0],
                 "first_release_url": first.get(key[1], (None, None))[1],
                 # Marks picks made highest-build-first (2026-11-27).
-                "highest_asset": True,
+                "highest_asset": "release-version",
                 "history": histories.get(key[1], []),
             }
     # Do not retain an obsolete prerelease when a newer stable asset from the
     # same family already exists. Keep incomparable build-style versions.
     for channel, family in list(selected):
-        if channel != "beta" or ("stable", family) not in selected:
+        if channel == "stable" or ("stable", family) not in selected:
             continue
-        beta = selected[("beta", family)]
+        prerelease = selected[(channel, family)]
         stable = selected[("stable", family)]
-        beta_version = sanitize_version(_version_from_filename(beta["asset_name"]))
-        stable_version = sanitize_version(_version_from_filename(stable["asset_name"]))
-        if beta_version is not None and stable_version is not None and beta_version <= stable_version:
-            del selected[("beta", family)]
+        pre_version = _version_from_filename(prerelease["asset_name"])
+        stable_version = _version_from_filename(stable["asset_name"])
+        if pre_version and stable_version and _release_order(pre_version) <= _release_order(stable_version):
+            del selected[(channel, family)]
     return list(selected.values())
 
 
@@ -4669,7 +4690,7 @@ def fetch_bestmidi():
                 "description": clean_text(a.get("description")),
                 "author": (a.get("author") or "").strip() or (a.get("owner") or "").strip(),
                 "version": version,
-                "channel": _norm_channel_bestmidi(a.get("update_channel")),
+                "channel": (prereleaseChannel(version) or _norm_channel_bestmidi(a.get("update_channel"))),
                 "homepage": (a.get("homepage_url") or "").strip(),
                 "source_url": (a.get("source_url") or "").strip()
                 or (a.get("repository_url") or "").strip(),
@@ -4712,22 +4733,26 @@ def fetch_ru():
     entries = []
     for item in data:
         name = (item.get("name") or "").strip()
-        links = item.get("links") or []
-        if not links:
-            continue
-        link = links[0]
         url_field = (item.get("url") or "").strip()
         homepage = url_field if url_field.lower().startswith("http") else ""
-        entries.append(
-            {
+        latest = {}
+        for link in item.get("links") or []:
+            version = (link.get("version") or "").strip()
+            raw_channel = (link.get("channel") or "").strip().lower()
+            if raw_channel == "old":
+                continue
+            channel = prereleaseChannel(version) or _norm_channel_ru(raw_channel, version)
+            rank = (bool((link.get("link") or "").strip()), _release_order(version))
+            if channel not in latest or rank > latest[channel][0]:
+                latest[channel] = (rank, version, link)
+        for channel, (_, version, link) in latest.items():
+            entries.append({
                 "name": name,
                 "summary": clean_text(item.get("summary")),
                 "description": clean_text(item.get("description")),
                 "author": (item.get("author") or "").strip(),
-                "version": (link.get("version") or "").strip(),
-                "channel": _norm_channel_ru(
-                    link.get("channel"), (link.get("version") or "").strip()
-                ),
+                "version": version,
+                "channel": channel,
                 "homepage": homepage,
                 "source_url": homepage,
                 "license": "",
@@ -4741,8 +4766,7 @@ def fetch_ru():
                 "category": (item.get("category") or "").strip().lower(),
                 "subcategory": (item.get("subcategory") or "").strip(),
                 "source": "ru",
-            }
-        )
+            })
     return entries
 
 
@@ -5459,7 +5483,7 @@ def dedupe(entries):
                 # Newest release next (2026-11-10): an author's GitHub release
                 # beat a stale store copy 76 times. Every non-store file now
                 # carries its own VirusTotal result (virustotal_scans).
-                sanitize_version(e.get("version")) or (0, 0, 0),
+                _release_order(e.get("version")),
                 priority.get(e["source"], 0),
             ),
         )

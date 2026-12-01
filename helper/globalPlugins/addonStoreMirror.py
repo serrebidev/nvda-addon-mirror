@@ -1184,8 +1184,10 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			pass
 		try:
 			from addonStore import dataManager, network
+			from addonStore.models import status
 			from gui.addonStoreGui.viewModels import store
 			from globalPlugins._addonStorePolicy import Router, selectedURL
+			from globalPlugins._addonStoreVersions import install as installVersionPolicy
 			manager = dataManager.addonDataManager
 			if manager is None:
 				return False
@@ -1197,6 +1199,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			)
 			self._policyRouter = router
 			router.install(network, dataManager, store, self._rememberPatch)
+			installVersionPolicy(status, dataManager, store,
+				lambda owner, name, replacement: router._patch(self._rememberPatch, owner, name, replacement))
 			_activePolicyRouter = router
 			self._registerPolicyProfileSwitch()
 			return True
