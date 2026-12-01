@@ -5955,7 +5955,7 @@ def clamav_voice_scans(voices, cache, now, clamdscan=None):
     return changed or bool(counts)
 
 
-def attach_voice_scans(voices, cache, quiet=False):
+def attach_voice_scans(voices, cache):
     """Give voice rows the scanResults their cached verdicts support."""
     scanned = 0
     for row in voices:
@@ -5971,8 +5971,7 @@ def attach_voice_scans(voices, cache, quiet=False):
             row["clamav"] = {key: download[key] for key in ("result", "signatures", "database", "checked")}
             # Private to the build: the catalog row's hash and manifest.
             row["_download"] = download
-    if not quiet:
-        log(f"VirusTotal: {scanned}/{len(voices)} voice packs scanned")
+    log(f"VirusTotal: {scanned}/{len(voices)} voice packs scanned")
 
 
 def virustotal_gate(results, previous, voices=()):
