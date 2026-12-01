@@ -39,7 +39,8 @@ class StoreCustomizationTests(unittest.TestCase):
             label = labelsByName.get(field.name, field.name)
             labels.extend([label + " ascending", label + " descending"])
         labels.extend(["Last updated ascending", "Last updated descending",
-                       "First published ascending", "First published descending"])
+                       "First published ascending", "First published descending",
+                       "Release file downloads ascending", "Release file downloads descending"])
         vm = types.SimpleNamespace(
             sortableFields=fields,
             presentedFields=[field for field in fields if field.name != "searchRank"],
@@ -58,7 +59,8 @@ class StoreCustomizationTests(unittest.TestCase):
         expected = {_key for field in fields if field != "publicationDate"
                     for _key in (field + ":asc", field + ":desc")}
         expected.update({"lastUpdated:asc", "lastUpdated:desc",
-                         "firstPublished:asc", "firstPublished:desc"})
+                         "firstPublished:asc", "firstPublished:desc",
+                         "downloadCount:asc", "downloadCount:desc"})
         self.assertEqual(expected, {key for key, _label, _logical in entries})
         self.assertEqual(["lastUpdated:desc", "description:asc"], [key for key, _label, _logical in entries[:2]])
         self.assertEqual(
@@ -69,10 +71,13 @@ class StoreCustomizationTests(unittest.TestCase):
                 "lastUpdated:desc": ("Last updated descending", len(fields) * 2 + 1),
                 "firstPublished:asc": ("First published ascending", len(fields) * 2 + 2),
                 "firstPublished:desc": ("First published descending", len(fields) * 2 + 3),
+                "downloadCount:asc": ("Release file downloads ascending", len(fields) * 2 + 4),
+                "downloadCount:desc": ("Release file downloads descending", len(fields) * 2 + 5),
             },
             {key: (label, logical) for key, label, logical in entries if key in {
                 "searchRank:asc", "searchRank:desc", "lastUpdated:asc", "lastUpdated:desc",
                 "firstPublished:asc", "firstPublished:desc",
+                "downloadCount:asc", "downloadCount:desc",
             }},
         )
 

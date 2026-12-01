@@ -11,8 +11,10 @@
 # so no add-on can redirect their Add-on Store anywhere.
 
 import builtins
+from difflib import SequenceMatcher
 import importlib
 import os
+import re
 import sys
 import threading
 import weakref
@@ -408,6 +410,14 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 					"searchableText",
 					property(getSearchableText, doc=searchableText.__doc__),
 				)
+				originalRank = getattr(listItemViewModel, "searchRank", None)
+				if callable(originalRank):
+					def searchRank(item, searchTerm):
+						title, identifier = _nameSearchRanks(item.model, searchTerm)
+						if title == 1:
+							return title
+						return max(originalRank(item, searchTerm), title, min(identifier, 0.99))
+					self._rememberPatch(listItemViewModel, "searchRank", searchRank)
 			else:
 				# NVDA 2025.1 through 2025.3 have no searchableText property and
 				# filter inside _getFilteredSortedIds instead.
@@ -419,12 +429,13 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 					term = viewModel._filterString
 					if not term:
 						return filteredIds
-					sourceMatches = {
+					additionalMatches = {
 						item.Id
 						for item in viewModel._addons.values()
-						if term.casefold() in _getModelSource(item.model).casefold()
+						if _matchesSearchScope(item.model, term, "source")
+						or any(_nameSearchRanks(item.model, term))
 					}
-					if not sourceMatches:
+					if additionalMatches.issubset(filteredIds):
 						return filteredIds
 					savedFilter = viewModel._filterString
 					try:
@@ -432,7 +443,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 						allSortedIds = originalFilteredIds(viewModel)
 					finally:
 						viewModel._filterString = savedFilter
-					included = set(filteredIds) | sourceMatches
+					included = set(filteredIds) | additionalMatches
 					return [addonId for addonId in allSortedIds if addonId in included]
 
 				self._rememberPatch(
@@ -582,7 +593,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				ordered = originalFilteredIds(viewModel)
 				scope = getattr(viewModel, "_serrebiSearchScope", "all")
 				term = viewModel._filterString
-				if scope == "all" or scope not in SEARCH_SCOPES or not term:
+				if scope == "all" or scope not in SEARCH_SCOPES or not (term or "").strip():
 					return ordered
 				# Narrow core's result using its real query and ordering. This retains
 				# modern relevance ranking and the helper's source-search adapter.
@@ -1733,17 +1744,48 @@ def _getShareText(model: Any) -> str:
 	return "\n\n".join(parts)
 
 
+_NAME_SEPARATORS = re.compile(r"[\s_-]+")
+
+
+def _nameSearchRank(value: Any, term: str) -> float:
+	if not isinstance(value, str) or not value or not term:
+		return 0
+	text = value.casefold()
+	if term in text:
+		return 1
+	query = _NAME_SEPARATORS.sub("", term)
+	name = _NAME_SEPARATORS.sub("", text)
+	if query and query in name:
+		return 0.98
+	# Permit a small typo near the end of a long name without expanding short queries.
+	if len(query) >= 8 and query[:3] == name[:3] and abs(len(query) - len(name)) <= 1:
+		if SequenceMatcher(None, query, name).ratio() >= 0.875:
+			return 0.875
+	return 0
+
+
+def _nameSearchRanks(model: Any, term: str) -> tuple[float, float]:
+	term = term.strip().casefold()
+	return (
+		_nameSearchRank(getattr(model, "displayName", ""), term),
+		_nameSearchRank(getattr(model, "addonId", ""), term),
+	)
+
+
 def _matchesSearchScope(model: Any, term: str, scope: str) -> bool:
+	term = term.strip().casefold()
+	if not term:
+		return False
+	if scope in ("title", "id"):
+		return bool(_nameSearchRank(getattr(model, "displayName" if scope == "title" else "addonId", ""), term))
 	fields = {
-		"title": ("displayName",),
 		"author": ("author", "publisher"),
 		"description": ("description",),
-		"id": ("addonId",),
 	}
 	if scope == "source":
-		return term.casefold() in _getModelSource(model).casefold()
+		return term in _getModelSource(model).casefold()
 	return any(
-		term.casefold() in value.casefold()
+		term in value.casefold()
 		for field in fields.get(scope, ())
 		if isinstance(value := getattr(model, field, ""), str)
 	)

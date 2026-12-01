@@ -456,7 +456,7 @@ class BrowsingTests(unittest.TestCase):
             with mock.patch.object(builtins, "_", lambda text: text, create=True):
                 Dialog.__init__(dialog)
             source, web = [call.args[0] for call in footer.Add.call_args_list]
-            self.assertEqual("Filter so&urces...", source.label)
+            self.assertEqual("Filter so&urces and downloads...", source.label)
             self.assertEqual("View store on &web", web.label)
             settings = mock.Mock()
             footer.GetChildren.return_value = [
@@ -610,7 +610,7 @@ class BrowsingTests(unittest.TestCase):
             def SetValue(self, value):
                 self.value = value
 
-        def run(state, configured=None):
+        def run(state, configured=None, attribute="_serrebiDateSort"):
             self.config.conf["serrebiStore"].update({
                 "browseMemory": "perTab", "browseAcrossRestarts": bool(state),
                 "browseState": json.dumps({"stores": {"mirror": {"tabs": {"AVAILABLE": state}}}}),
@@ -626,6 +626,7 @@ class BrowsingTests(unittest.TestCase):
                 vm._filterString = None
                 vm._serrebiSources = None
                 vm._serrebiDateSort = True
+                vm._serrebiDownloadSort = True
                 vm._serrebiSearchScope = "all"
                 store = types.SimpleNamespace(
                     listVM=vm, _filteredStatusKey=types.SimpleNamespace(name="AVAILABLE"),
@@ -644,9 +645,13 @@ class BrowsingTests(unittest.TestCase):
                 dialog.columnFilterCtrl = Choice(len(vm.sortableFields) * 2 + 2)
                 dialog._setListLabels = lambda: None
                 dialog.onListTabPageChange(None)
-                return vm._serrebiDateSort
+                return getattr(vm, attribute)
 
         self.assertTrue(run({}))
+        # The list is shared by every tab: the last tab's download sort must not
+        # leak into one saved without it, including state from before the key.
+        self.assertIsNone(run({"dateSort": None}, attribute="_serrebiDownloadSort"))
+        self.assertIsNone(run({"downloadSort": None}, attribute="_serrebiDownloadSort"))
         self.assertIsNone(run({"dateSort": None}))
         # A sort configured for the tab wins over a remembered one.
         self.assertTrue(run({"dateSort": None, "sort": "status"}, {"sort": "lastUpdated:desc"}))
@@ -668,3 +673,23 @@ class BrowsingTests(unittest.TestCase):
             self.assertEqual(["unknown", "github"], vm._getFilteredSortedIds())
             vm._serrebiSources = set()
             self.assertEqual([], vm._getFilteredSortedIds())
+
+    def test_download_filter_treats_zero_as_known_and_pauses_during_search(self):
+        from helper.globalPlugins import _addonStoreChangelogs
+
+        modules, plugin, _, ListVM, Settings, _, _, _, _ = self._makeAdapter()
+        modules["fakepkg._addonStoreChangelogs"] = _addonStoreChangelogs
+        self.module.__package__, self.module.__spec__ = "fakepkg", None
+        with mock.patch.dict(sys.modules, modules):
+            self.module.enable(plugin, Settings)
+            vm = ListVM()
+            vm._addonsFilteredOrdered = ["unknown", "zero"]
+            vm._addons = {
+                "unknown": types.SimpleNamespace(model=types.SimpleNamespace()),
+                "zero": types.SimpleNamespace(model=types.SimpleNamespace(_serrebiAssetDownloadCount=0)),
+            }
+            vm._filterString = None
+            vm._serrebiDownloadsOnly = True
+            self.assertEqual(["zero"], vm._getFilteredSortedIds())
+            vm._filterString = "query"
+            self.assertEqual(["unknown", "zero"], vm._getFilteredSortedIds())

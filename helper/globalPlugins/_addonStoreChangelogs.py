@@ -210,13 +210,18 @@ def updatedTime(model):
 	return _timestamp(value)
 
 
-def _dateSortKey(model, timestamp, descending=False, addonId=""):
-	"""Known dates first, with a deterministic name/id tie-breaker in both orders."""
+def downloadCount(model):
+	count = getattr(model, MODEL_ASSET_DOWNLOAD_COUNT_ATTRIBUTE, None)
+	return count if type(count) is int and count >= 0 else None
+
+
+def _valueSortKey(model, readValue, descending=False, addonId=""):
+	"""Known values first, with a deterministic name/id tie-breaker in both orders."""
 	name = getattr(model, "displayName", "")
 	name = name.casefold() if isinstance(name, str) else ""
 	identity = addonId or getattr(model, "addonId", "")
 	identity = str(identity).casefold()
-	value = timestamp(model)
+	value = readValue(model)
 	if value is None:
 		return (1, 0, name, identity)
 	return (0, -value if descending else value, name, identity)
@@ -224,12 +229,12 @@ def _dateSortKey(model, timestamp, descending=False, addonId=""):
 
 def sortKey(model, descending=False, addonId=""):
 	"""Last-updated ordering; unknown update times stay last in both directions."""
-	return _dateSortKey(model, updatedTime, descending, addonId)
+	return _valueSortKey(model, updatedTime, descending, addonId)
 
 
 def publicationSortKey(model, descending=False, addonId=""):
 	"""First-publication ordering; unknown dates stay last in both directions."""
-	return _dateSortKey(model, publicationTime, descending, addonId)
+	return _valueSortKey(model, publicationTime, descending, addonId)
 
 
 def _formattedDate(value):
@@ -371,6 +376,7 @@ class ChangelogFeature:
 		def filtered(vm):
 			dateSort = getattr(vm, "_serrebiDateSort", None)
 			firstSort = getattr(vm, "_serrebiFirstPublishedSort", None)
+			downloadSort = getattr(vm, "_serrebiDownloadSort", None)
 			publication = getattr(getattr(vm, "_sortByModelField", None), "name", None) == "publicationDate"
 			# Native ordering remains authoritative for membership, filters,
 			# relevance and every known value.  Stable partitioning only moves
@@ -379,6 +385,10 @@ class ChangelogFeature:
 			# A native background refresh can replace the map during sorting.
 			addons = vm._addons
 			items = [addons[addonId] for addonId in nativeOrder if addonId in addons]
+			if downloadSort is not None:
+				return [item.Id for item in sorted(items, key=lambda item: _valueSortKey(
+					item.model, downloadCount, downloadSort, item.Id,
+				))]
 			if dateSort is None and firstSort is None and not publication:
 				field = vm._sortByModelField
 				if getattr(field, "name", None) == "searchRank":
@@ -412,6 +422,7 @@ class ChangelogFeature:
 		def setSortField(vm, *args, **kwargs):
 			vm._serrebiDateSort = None
 			vm._serrebiFirstPublishedSort = None
+			vm._serrebiDownloadSort = None
 			return originalSetSort(vm, *args, **kwargs)
 		self.plugin._rememberPatch(cls, "setSortField", setSortField)
 		def getChoices(vm):
@@ -424,6 +435,8 @@ class ChangelogFeature:
 			result.append(_("First published (ascending)"))
 			# Translators: An Add-on Store sort option using the proven first-publication date.
 			result.append(_("First published (descending)"))
+			result.append(_("Release file downloads (ascending)"))
+			result.append(_("Release file downloads (descending)"))
 			return result
 		self.plugin._rememberPatch(cls, "_columnSortChoices", property(getChoices))
 		self._patchDateDetails(importlib, modelModule)
@@ -475,7 +488,7 @@ class ChangelogFeature:
 			if isinstance(notes, str) and notes.strip():
 				preview = notes.strip().splitlines()[0].strip()
 				append(_("Latest change:"), preview if len(preview) <= 240 else preview[:239] + "…")
-			count = getattr(details, MODEL_ASSET_DOWNLOAD_COUNT_ATTRIBUTE, None)
+			count = downloadCount(details)
 			if count is not None:
 				append(_("Release file downloads:"), format(count, "n"))
 			append(_("Date meaning:"), _(
@@ -499,7 +512,7 @@ class ChangelogFeature:
 		self.plugin._rememberPatch(cls, "_updatedListItem", updated)
 
 	def _patchSortControl(self, importlib):
-		"""Dispatch the four appended sort choices without adding a fake enum."""
+		"""Dispatch the appended sort choices without adding a fake enum."""
 		try:
 			dialogModule = importlib.import_module("gui.addonStoreGui.controls.storeDialog")
 		except ImportError as e:
@@ -511,19 +524,16 @@ class ChangelogFeature:
 		def onColumnFilterChange(dialog, event):
 			vm = dialog._storeVM.listVM
 			choiceCount = len(vm._columnSortChoices)
-			selection = event.GetSelection()
-			if selection < choiceCount - 4:
+			selection = event.GetSelection() - (choiceCount - 6)
+			if selection < 0:
 				return original(dialog, event)
 			oldOrder = vm._addonsFilteredOrdered
 			# The native choice count differs by NVDA version (for example Rank is
 			# absent on older versions), so the appended choices cannot use parity.
-			# Appended order: Last updated asc/desc, then First published asc/desc.
-			if selection < choiceCount - 2:
-				vm._serrebiDateSort = selection == choiceCount - 3
-				vm._serrebiFirstPublishedSort = None
-			else:
-				vm._serrebiFirstPublishedSort = selection == choiceCount - 1
-				vm._serrebiDateSort = None
+			reverse = bool(selection % 2)
+			vm._serrebiDateSort = reverse if selection < 2 else None
+			vm._serrebiFirstPublishedSort = reverse if 2 <= selection < 4 else None
+			vm._serrebiDownloadSort = reverse if selection >= 4 else None
 			vm._updateAddonListing()
 			saveBrowsing = getattr(dialog, "_serrebiSaveBrowsing", None)
 			if saveBrowsing is not None:

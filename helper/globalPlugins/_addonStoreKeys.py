@@ -3,6 +3,7 @@
 Everything here is off, or shown, until the user changes it in the settings:
 - 1 to 0 and minus read one detail of the selected add-on (as Add-on store Filter).
 - Left and Right Arrow switch tabs without leaving the list.
+- Ctrl+Shift+Space starts column review, using arrows to read cells.
 - F1 to F7 and Alt+1 to Alt+3 act on the selection (as the NVDA.RU Store).
 - The sort, filter, search and details boxes can be hidden, from the settings
   or from the add-on list's context menu.
@@ -306,12 +307,22 @@ class KeysFeature:
 
 	def appendBoxMenu(self, menu):
 		dialog = self.dialogFor(menu._storeVM)
-		if dialog is None or not _enabled("boxMenu"):
+		if dialog is None:
 			return
 		contextMenu = menu._contextMenu
 		contextMenu.AppendSeparator()
-		hidden = hiddenBoxes()
 		dialogRef = weakref.ref(dialog)
+		# Translators: Starts keyboard review of individual cells in the add-on list.
+		item = contextMenu.Append(wx.ID_ANY, _("Review &columns"))
+		def review(event):
+			current = dialogRef()
+			if current is not None:
+				current.addonListView.SetFocus()
+				self.startColumnReview(current)
+		contextMenu.Bind(wx.EVT_MENU, review, source=item)
+		if not _enabled("boxMenu"):
+			return
+		hidden = hiddenBoxes()
 		for box, label in _boxLabels().items():
 			# Translators: A context-menu check item; checked means the box is shown.
 			item = contextMenu.AppendCheckItem(wx.ID_ANY, _("Show {box}").format(box=label))
@@ -337,6 +348,42 @@ class KeysFeature:
 
 	# ---- keys -------------------------------------------------------------
 
+	def startColumnReview(self, dialog):
+		import ui
+		control = dialog.addonListView
+		if not control.GetItemCount() or not control.GetColumnCount():
+			ui.message(_("No add-ons to review"))
+			return
+		row = max(control.GetFocusedItem(), 0)
+		dialog._serrebiColumnReview = (row, 0)
+		ui.message(_("Column review on"))
+		self.moveColumnReview(dialog, 0, 0)
+
+	def moveColumnReview(self, dialog, rows, columns):
+		import ui
+		control = dialog.addonListView
+		rowCount = control.GetItemCount()
+		columnCount = control.GetColumnCount()
+		if not rowCount or not columnCount:
+			dialog._serrebiColumnReview = None
+			ui.message(_("No add-ons to review"))
+			return
+		order = getattr(control, "GetColumnsOrder", lambda: ())() or range(columnCount)
+		row, column = dialog._serrebiColumnReview
+		row = min(row, rowCount - 1) + rows
+		column = min(column, columnCount - 1) + columns
+		if not 0 <= row < rowCount or not 0 <= column < columnCount:
+			ui.message(_("Edge of add-on list"))
+			return
+		dialog._serrebiColumnReview = (row, column)
+		actualColumn = order[column]
+		value = control.OnGetItemText(row, actualColumn)
+		if rows:
+			control.EnsureVisible(row)
+			ui.message(value or _("Empty"))
+		else:
+			_say(control.GetColumn(actualColumn).GetText(), value)
+
 	def keyPressed(self, dialog, event):
 		key = event.GetKeyCode()
 		modifiers = event.GetModifiers()
@@ -346,8 +393,28 @@ class KeysFeature:
 			self.focusArea(dialog, key - ord("1"))
 			return
 		if not inList:
+			dialog._serrebiColumnReview = None
 			event.Skip()
 			return
+		reviewing = getattr(dialog, "_serrebiColumnReview", None) is not None
+		toggleReview = modifiers == (wx.MOD_CONTROL | wx.MOD_SHIFT) and key == wx.WXK_SPACE
+		if toggleReview or (reviewing and key == wx.WXK_ESCAPE):
+			if reviewing:
+				import ui
+				dialog._serrebiColumnReview = None
+				ui.message(_("Column review off"))
+			elif not _secure():
+				self.startColumnReview(dialog)
+			return
+		if reviewing and modifiers == wx.MOD_NONE:
+			if key in (wx.WXK_LEFT, wx.WXK_RIGHT, wx.WXK_UP, wx.WXK_DOWN):
+				self.moveColumnReview(dialog, (key == wx.WXK_DOWN) - (key == wx.WXK_UP),
+					(key == wx.WXK_RIGHT) - (key == wx.WXK_LEFT))
+				return
+			if key in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER):
+				import ui
+				ui.message(_("Exit column review to use add-on actions"))
+				return
 		selected = dialog._storeVM.listVM.getSelection()
 		if _enabled("arrowTabs") and modifiers == wx.MOD_NONE and key in (wx.WXK_LEFT, wx.WXK_RIGHT):
 			self.switchTab(dialog, -1 if key == wx.WXK_LEFT else 1)
@@ -470,6 +537,12 @@ class KeysFeature:
 				else:
 					event.Skip()
 			dialog.Bind(wx.EVT_CHAR_HOOK, key)
+			def leaveList(event):
+				current = dialogRef()
+				if current is not None:
+					current._serrebiColumnReview = None
+				event.Skip()
+			dialog.addonListView.Bind(wx.EVT_KILL_FOCUS, leaveList)
 			if hiddenBoxes():
 				feature.applyBoxes(dialog)
 

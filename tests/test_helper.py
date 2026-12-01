@@ -212,6 +212,9 @@ class HelperSourceSupportTests(unittest.TestCase):
             def searchableText(self):
                 return "example addon"
 
+            def searchRank(self, searchTerm):
+                return 0.99 if searchTerm in self.searchableText else 0
+
         class AddonListVM:
             presentedFields = ("name",)
 
@@ -266,6 +269,10 @@ class HelperSourceSupportTests(unittest.TestCase):
                 control.OnGetItemText(0, 1),
             )
             self.assertIn("nv access add-on store", item.searchableText)
+            visAware = AddonListItemVM(types.SimpleNamespace(displayName="Vis Aware", addonId="visAware"))
+            self.assertGreater(visAware.searchRank("vis awear"), 0.7)
+            self.assertGreater(visAware.searchRank("saw"), 0.7)
+            self.assertEqual(0.99, item.searchRank("example"))
             self.assertEqual(
                 "NV Access Add-on Store",
                 model.asdict()["storeSource"],

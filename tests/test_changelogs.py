@@ -210,6 +210,12 @@ class ChangelogTests(unittest.TestCase):
                 dialog.onColumnFilterChange(types.SimpleNamespace(GetSelection=lambda: firstAdded + 3))
                 self.assertTrue(vm._serrebiFirstPublishedSort)
                 self.assertEqual(["updatedUnknown", "new", "old", "publicationUnknown"], vm._addonsFilteredOrdered)
+                vm._addons["old"].model._serrebiAssetDownloadCount = 0
+                vm._addons["new"].model._serrebiAssetDownloadCount = 80
+                dialog.onColumnFilterChange(types.SimpleNamespace(GetSelection=lambda: firstAdded + 4))
+                self.assertEqual(["old", "new", "publicationUnknown", "updatedUnknown"], vm._addonsFilteredOrdered)
+                dialog.onColumnFilterChange(types.SimpleNamespace(GetSelection=lambda: firstAdded + 5))
+                self.assertEqual(["new", "old", "publicationUnknown", "updatedUnknown"], vm._addonsFilteredOrdered)
                 # A source filter can narrow results without reintroducing native order.
                 vm.allowed = ["old", "updatedUnknown"]
                 dialog.onColumnFilterChange(types.SimpleNamespace(GetSelection=lambda: firstAdded))

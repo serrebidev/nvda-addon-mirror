@@ -69,6 +69,15 @@ class SharingSearchTests(unittest.TestCase):
         self.assertTrue(match(model, "russian", "source"))
         self.assertFalse(match(model, "russian", "description"))
 
+    def test_name_and_id_scopes_find_partials_spacing_and_the_reported_typo(self):
+        model = types.SimpleNamespace(displayName="Vis Aware", addonId="visAware", description="")
+        for scope in ("title", "id"):
+            for query in ("saw", "VisAware", "VIS AWARE", "visawear", "vis awear"):
+                with self.subTest(scope=scope, query=query):
+                    self.assertTrue(self.helper._matchesSearchScope(model, query, scope))
+        self.assertFalse(self.helper._matchesSearchScope(model, "visawear", "description"))
+        self.assertFalse(self.helper._matchesSearchScope(model, "visapple", "title"))
+
     def _makePlugin(self):
         class Action:
             def __init__(self, displayName, actionHandler, validCheck, actionTarget):

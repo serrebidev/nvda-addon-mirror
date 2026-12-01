@@ -39,6 +39,8 @@ class StoreKeysTests(unittest.TestCase):
         ui.message = self.spoken.append
         wx = types.ModuleType("wx")
         wx.MOD_NONE, wx.MOD_ALT, wx.MOD_SHIFT = 0, 1, 4
+        wx.MOD_CONTROL, wx.WXK_SPACE, wx.WXK_ESCAPE, wx.WXK_TAB = 2, 32, 27, 9
+        wx.WXK_UP, wx.WXK_DOWN, wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER = 315, 317, 13, 370
         wx.WXK_LEFT, wx.WXK_RIGHT, wx.WXK_F1, wx.WXK_F2, wx.WXK_F4, wx.WXK_F5, wx.WXK_F7 = (
             314, 316, 340, 341, 343, 344, 346)
         self.focus = None
@@ -115,6 +117,31 @@ class StoreKeysTests(unittest.TestCase):
         self.config.conf["serrebiStore"]["wrapTabs"] = True
         self.press(dialog, 316)
         self.assertEqual((book.index, self.spoken[-1]), (0, "Installed"))
+
+    def test_column_review_reads_cells_in_visual_order_without_changing_selection(self):
+        self.config.conf["serrebiStore"]["arrowTabs"] = True
+        dialog = self.dialog()
+        columns = ("Name", "Version", "Publisher")
+        rows = (("Tool", "2.0", "Publisher A"), ("Other", "1.0", "Publisher B"))
+        control = dialog.addonListView
+        control.GetFocusedItem = lambda: 0
+        control.GetItemCount = lambda: len(rows)
+        control.GetColumnCount = lambda: len(columns)
+        control.GetColumnsOrder = lambda: [0, 2, 1]
+        control.GetColumn = lambda col: types.SimpleNamespace(GetText=lambda: columns[col])
+        control.OnGetItemText = lambda row, col: rows[row][col]
+        control.EnsureVisible = mock.Mock()
+        self.assertFalse(self.press(dialog, 32, modifiers=6).skipped)
+        self.press(dialog, 316)
+        self.press(dialog, 317)
+        self.assertEqual(["Name. Tool", "Publisher. Publisher A", "Publisher B"],
+                         [text for text in self.spoken if text != "Column review on"])
+        control.EnsureVisible.assert_called_once_with(1)
+        self.assertFalse(self.press(dialog, 13).skipped)
+        self.assertEqual(0, dialog.addonListTabs.index)
+        self.assertFalse(self.press(dialog, 27).skipped)
+        self.press(dialog, 316)
+        self.assertEqual(1, dialog.addonListTabs.index)
 
     def test_function_keys_copy_on_a_double_press(self):
         self.config.conf["serrebiStore"]["functionKeys"] = True

@@ -20,6 +20,11 @@ _SPEC = {
 	"contextualColumns": "boolean(default=False)",
 	"favourites": "string_list(default=list())",
 }
+_CUSTOM_SORTS = {
+	"lastUpdated": "_serrebiDateSort",
+	"firstPublished": "_serrebiFirstPublishedSort",
+	"downloadCount": "_serrebiDownloadSort",
+}
 
 
 # NVDA offers these on the installed copy only, and hides them on catalogue rows
@@ -61,13 +66,9 @@ def _setSort(vm, key, update=False):
 	if key not in [entry[0] for entry in sortEntries(vm)]:
 		return False
 	fieldName, direction = key.split(":")
-	if fieldName in ("lastUpdated", "firstPublished"):
-		if fieldName == "lastUpdated":
-			vm._serrebiDateSort = direction == "desc"
-			vm._serrebiFirstPublishedSort = None
-		else:
-			vm._serrebiFirstPublishedSort = direction == "desc"
-			vm._serrebiDateSort = None
+	if fieldName in _CUSTOM_SORTS:
+		for name, attribute in _CUSTOM_SORTS.items():
+			setattr(vm, attribute, direction == "desc" if name == fieldName else None)
 		if update:
 			vm._updateAddonListing()
 			import core
@@ -183,24 +184,22 @@ def sortEntries(vm):
 			logical = index * 2 + int(reverse)
 			if logical < len(labels):
 				entries.append((_sortKey(field.name, reverse), labels[logical], logical))
-	for reverse in (False, True):
-		logical = len(fields) * 2 + int(reverse)
-		if logical < len(labels):
-			entries.append((_sortKey("lastUpdated", reverse), labels[logical], logical))
-	for reverse in (False, True):
-		logical = len(fields) * 2 + 2 + int(reverse)
-		if logical < len(labels):
-			entries.append((_sortKey("firstPublished", reverse), labels[logical], logical))
+	for index, name in enumerate(_CUSTOM_SORTS, len(fields)):
+		for reverse in (False, True):
+			logical = index * 2 + int(reverse)
+			if logical < len(labels):
+				entries.append((_sortKey(name, reverse), labels[logical], logical))
 	byKey = {entry[0]: entry for entry in entries}
 	return [byKey[key] for key in orderedKeys(_setting("sortOrder", []), list(byKey))]
 
 
 def activeSort(vm):
-	first = getattr(vm, "_serrebiFirstPublishedSort", None)
-	if type(first) is bool:
-		return _sortKey("firstPublished", first)
-	date = getattr(vm, "_serrebiDateSort", None)
-	return _sortKey("lastUpdated", date) if type(date) is bool else _sortKey(
+	for name in reversed(_CUSTOM_SORTS):
+		attribute = _CUSTOM_SORTS[name]
+		reverse = getattr(vm, attribute, None)
+		if type(reverse) is bool:
+			return _sortKey(name, reverse)
+	return _sortKey(
 		vm._sortByModelField.name, bool(vm._reverseSort),
 	)
 
@@ -215,8 +214,8 @@ def contextualLayout(layout, vm):
 	active = activeSort(vm).split(":", 1)[0]
 	if active == "lastUpdated":
 		field = byName.get("publicationDate", "lastUpdated")
-	elif active == "firstPublished":
-		field = "firstPublished"
+	elif active in _CUSTOM_SORTS:
+		field = active
 	else:
 		field = byName.get(active)
 	first = [item for item in (name, field) if item is not None]
@@ -414,6 +413,9 @@ class CustomizationFeature:
 			direction=_("descending") if reverse else _("ascending"),
 		)) for reverse in (False, True)]
 		entries += [(_sortKey("firstPublished", reverse), _("First published ({direction})").format(
+			direction=_("descending") if reverse else _("ascending"),
+		)) for reverse in (False, True)]
+		entries += [(_sortKey("downloadCount", reverse), _("Release file downloads ({direction})").format(
 			direction=_("descending") if reverse else _("ascending"),
 		)) for reverse in (False, True)]
 		return entries

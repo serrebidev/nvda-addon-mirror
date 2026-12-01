@@ -145,7 +145,7 @@ https://nvda.serrebiradio.com
 Three ways to do this:
 
 1. **Install the helper add-on** — latest build:
-   [Download addonStoreMirror 1.15.8](https://git.serrebiradio.com/serrebi/nvda-addon-mirror/releases/download/v1.15.8/addonStoreMirror-1.15.8.nvda-addon).
+   [Download addonStoreMirror 1.15.9](https://git.serrebiradio.com/serrebi/nvda-addon-mirror/releases/download/v1.15.9/addonStoreMirror-1.15.9.nvda-addon).
    It sets `[addonStore] baseServerURL` to the mirror on startup and restores it
    when disabled — the same mechanism
    [nvdacn/NVDAUpdateMirror](https://github.com/nvdacn/NVDAUpdateMirror) uses.
@@ -216,7 +216,7 @@ before installing.
   directions and skip hidden or disabled controls.
 - **Keys.** Alt+S moves to the search field, Alt+F to the "Search field"
   choice, Alt+M to "Sort by column", Alt+N to "Channel" and Alt+U to "Filter
-  sources...". Ctrl+1 to Ctrl+5 pick a tab, in your tab order. Alt+G is
+  sources and downloads...". Ctrl+1 to Ctrl+5 pick a tab, in your tab order. Alt+G is
   "Store settings...", next to "Install from external source"; it opens this
   add-on's settings without leaving the Store.
 - **Result counts.** After Enter in the search field, a sort choice, or a
@@ -226,6 +226,18 @@ before installing.
   chose another sort, or set one as the tab's default, the Store keeps it
   while you search and after you clear the search. With NVDA's own Name
   ascending, searching still switches to Relevance.
+- **Search by a name fragment.** All text, Title and Add-on ID match partial
+  names and IDs, including across spaces and hyphens. For example, `saw`,
+  `Vis Aware` and `visawear` find VisAware when it is in the current list.
+- **Release file downloads.** Alt+U opens **Filter sources and downloads**.
+  Check **While browsing, show only add-ons with download counts** to filter
+  the list. Searching temporarily pauses this filter. The sort choices include
+  **Release file downloads** in both directions, with unknown values last in
+  alphabetical order. You can show the count under **Columns to show**.
+- **Review columns.** In the add-on list, press Ctrl+Shift+Space or choose
+  **Review columns** from the context menu. Left and Right Arrow read adjacent
+  columns. Up and Down Arrow read the same column in other rows. Press Escape
+  to return to normal list navigation. Reviewing cells preserves your selection.
 - **Remembered searches.** NVDA menu > Preferences > Settings > Serrebi
   Add-on Store > "Browsing memory" decides what the Store remembers: "Always
   use defaults" forgets the search, sort and channel on every tab change;

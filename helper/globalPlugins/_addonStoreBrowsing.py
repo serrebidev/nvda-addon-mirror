@@ -83,9 +83,9 @@ def _sourceKey(model: Any) -> str:
 
 #: Columns added after a user may already have saved a layout. They stay hidden
 #: until the user checks them, so an upgrade never changes what is spoken.
-_OPT_IN_COLUMNS = ("firstPublished", "disabled")
+_OPT_IN_COLUMNS = ("firstPublished", "disabled", "downloadCount")
 #: Columns the helper computes itself; NVDA cannot sort by them.
-_OWN_COLUMNS = ("source", "firstPublished", "disabled")
+_OWN_COLUMNS = ("source", "firstPublished", "disabled", "downloadCount")
 
 
 def _hiddenColumns(order: list[str], hidden: list[str]) -> list[str]:
@@ -99,6 +99,7 @@ def _layoutFields(fields: list, order: list[str], hidden: list[str]) -> list:
 	byName["source"] = "source"
 	byName["firstPublished"] = "firstPublished"
 	byName["disabled"] = "disabled"
+	byName["downloadCount"] = "downloadCount"
 	hidden = set(hidden) - {"displayName"}
 	names = []
 	for name in list(order) + list(byName):
@@ -122,9 +123,11 @@ def _snapshot(dialog: Any) -> dict:
 		"channel": store._filterChannelKey.name, "enabled": store._filterEnabledDisabled.name,
 		"incompatible": bool(store._filterIncludeIncompatible),
 		"sources": sorted(vm._serrebiSources) if getattr(vm, "_serrebiSources", None) is not None else None,
+		"downloadsOnly": getattr(vm, "_serrebiDownloadsOnly", False),
 		"selected": selected,
 		"dateSort": getattr(vm, "_serrebiDateSort", None),
 		"publicationSort": getattr(vm, "_serrebiFirstPublishedSort", None),
+		"downloadSort": getattr(vm, "_serrebiDownloadSort", None),
 	}
 
 
@@ -139,8 +142,8 @@ def _tabName(dialog: Any) -> str:
 
 class SourceFilterDialog(wx.Dialog):
 	def __init__(self, parent: Any, viewModel: Any):
-		# Translators: Dialog for choosing which catalog sources to display.
-		super().__init__(parent, title=_("Filter add-on sources"))
+		# Translators: Dialog for filtering the add-on list by source and download-count availability.
+		super().__init__(parent, title=_("Filter add-on sources and downloads"))
 		sizer = wx.BoxSizer(wx.VERTICAL)
 		# Translators: Source filter for add-ons without catalog provenance.
 		labels = {_UNKNOWN_SOURCE: _("Unknown source")}
@@ -165,6 +168,9 @@ class SourceFilterDialog(wx.Dialog):
 		self.list.Enable(not self.allCheck.IsChecked())
 		self.allCheck.Bind(wx.EVT_CHECKBOX, lambda evt: self.list.Enable(not self.allCheck.IsChecked()))
 		sizer.Add(self.list, proportion=1, flag=wx.EXPAND | wx.ALL, border=8)
+		self.downloadsOnly = wx.CheckBox(self, label=_("While browsing, show only add-ons with &download counts"))
+		self.downloadsOnly.SetValue(getattr(viewModel, "_serrebiDownloadsOnly", False))
+		sizer.Add(self.downloadsOnly, flag=wx.ALL, border=8)
 		sizer.Add(self.CreateButtonSizer(wx.OK | wx.CANCEL), flag=wx.ALL, border=8)
 		self.SetSizerAndFit(sizer)
 
@@ -310,6 +316,7 @@ def enable(plugin: Any, settingsPanel: Any) -> None:
 				sources = state.get("sources")
 				vm._serrebiSources = {source for source in sources if isinstance(source, str)} \
 					if isinstance(sources, list) else None
+				vm._serrebiDownloadsOnly = state.get("downloadsOnly") is True
 				text = state.get("search", "")
 				text = text if isinstance(text, str) else ""
 				dialog.searchFilterCtrl.ChangeValue(text)
@@ -339,6 +346,16 @@ def enable(plugin: Any, settingsPanel: Any) -> None:
 						if publicationSort is not None:
 							vm._serrebiDateSort = None
 							dialog.columnFilterCtrl.SetSelection(len(sortFields) * 2 + 2 + int(publicationSort))
+				if sortFields:
+					# One list serves every tab, so a download sort left by the last tab
+					# must be cleared even when this tab's state predates the key.
+					downloadSort = state.get("downloadSort")
+					if type(downloadSort) is not bool or dialog.columnFilterCtrl.GetCount() < len(sortFields) * 2 + 6:
+						downloadSort = None
+					vm._serrebiDownloadSort = downloadSort
+					if downloadSort is not None:
+						vm._serrebiDateSort = vm._serrebiFirstPublishedSort = None
+						dialog.columnFilterCtrl.SetSelection(len(sortFields) * 2 + 4 + int(downloadSort))
 				dialog._setListLabels()
 			if _getSetting("rememberPosition"):
 				positionState = storeState.get("tabs", {}).get(tab, {})
@@ -412,6 +429,7 @@ def enable(plugin: Any, settingsPanel: Any) -> None:
 		if hasattr(dialog, "_serrebiCurrentTab"):
 			save(dialog)
 		dialog._storeVM.listVM._serrebiSources = None
+		dialog._storeVM.listVM._serrebiDownloadsOnly = False
 		dialog._storeVM.listVM._serrebiPendingSelection = None
 		store = dialog._storeVM
 		refresh = store.refresh
@@ -518,10 +536,14 @@ def enable(plugin: Any, settingsPanel: Any) -> None:
 		ordered = originalFilter(vm)
 		sources = getattr(vm, "_serrebiSources", None)
 		addons = vm._addons
-		return [
+		matching = [
 			addonId for addonId in ordered
 			if addonId in addons and (sources is None or _sourceKey(addons[addonId].model) in sources)
 		]
+		if getattr(vm, "_serrebiDownloadsOnly", False) and not (vm._filterString or "").strip():
+			from ._addonStoreChangelogs import downloadCount
+			return [addonId for addonId in matching if downloadCount(addons[addonId].model) is not None]
+		return matching
 
 	def columns(control):
 		originalColumns(control)
@@ -545,6 +567,8 @@ def enable(plugin: Any, settingsPanel: Any) -> None:
 			elif field == "disabled":
 				# Translators: Add-on Store column that says Disabled for a disabled add-on, else nothing.
 				label, width = _("Disabled"), 80
+			elif field == "downloadCount":
+				label, width = _("Release file downloads"), 150
 			else:
 				label, width = field.displayString, field.width or 100
 			control.InsertColumn(control.GetColumnCount(), label, width=control.scaleSize(width))
@@ -568,6 +592,10 @@ def enable(plugin: Any, settingsPanel: Any) -> None:
 				from datetime import datetime
 				stamp = publicationTime(control._addonsListVM.getAddonAtIndex(row).model)
 				return datetime.fromtimestamp(stamp / 1000).strftime("%Y-%m-%d") if stamp else _("Unknown")
+			if field == "downloadCount":
+				from ._addonStoreChangelogs import downloadCount
+				count = downloadCount(control._addonsListVM.getAddonAtIndex(row).model)
+				return _("Unknown") if count is None else format(count, "n")
 			if field == "lastUpdated":
 				from ._addonStoreChangelogs import formattedUpdate, updatedTime
 				stamp = updatedTime(control._addonsListVM.getAddonAtIndex(row).model)
@@ -597,8 +625,8 @@ def enable(plugin: Any, settingsPanel: Any) -> None:
 		sizer = externalInstall.GetContainingSizer() if externalInstall is not None else None
 		if sizer is None:
 			return
-		# Translators: Opens the dialog for choosing which catalog sources to display.
-		button = wx.Button(dialog, label=_("Filter so&urces..."))
+		# Translators: Opens the dialog for filtering by source and download-count availability.
+		button = wx.Button(dialog, label=_("Filter so&urces and downloads..."))
 		sizer.Add(button, flag=wx.LEFT, border=10)
 		websiteFor = getattr(plugin, "_storeWebsite", None)
 		website = websiteFor(keyFor(dialog)) if websiteFor is not None else None
@@ -618,6 +646,7 @@ def enable(plugin: Any, settingsPanel: Any) -> None:
 				if chooser.ShowModal() == wx.ID_OK:
 					vm = dialog._storeVM.listVM
 					vm._serrebiPendingSelection = None
+					vm._serrebiDownloadsOnly = chooser.downloadsOnly.IsChecked()
 					vm._serrebiSources = None if chooser.allCheck.IsChecked() else {
 						key for index, key in enumerate(chooser.keys) if chooser.list.IsChecked(index)
 						}
@@ -658,6 +687,7 @@ def enable(plugin: Any, settingsPanel: Any) -> None:
 		byName["source"] = _("Source")
 		byName["firstPublished"] = _("First published")
 		byName["disabled"] = _("Disabled")
+		byName["downloadCount"] = _("Release file downloads")
 		panel._columnNames = [
 			field if isinstance(field, str) else field.name
 			for field in _layoutFields(fields, _getSetting("columnOrder"), [])
