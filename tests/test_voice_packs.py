@@ -1,0 +1,157 @@
+"""nvda.ru voice packs: voices.json rows, their VirusTotal scans and the helper tab."""
+import importlib.util
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import types
+import unittest
+from unittest import mock
+
+import mirror
+
+VOICES_PATH = Path(__file__).resolve().parents[1] / "helper" / "globalPlugins" / "_addonStoreVoices.py"
+URL = "https://nvda.ru/file/Neural/te-IN/NeuralVoices-voice-Shruti-Natural-Telugu-India.nvda-addon"
+SHA = "a" * 64
+
+
+def neural():
+    return {
+        "name": "NeuralVoices-voice-Shruti-Natural-Telugu-India", "version": "6.0.69700",
+        "summary": "NeuralVoices (Шрути, Телугу, Индия)",
+        "description": "Голоса Microsoft NeuralVoices.\nШрути, Женский взрослый голос.",
+        "download_url": URL, "min_nvda": (2020, 1, 0), "last_tested": (2099, 1, 0),
+        "submission_ms": 1791566762000, "asset_download_count": 0,
+        "category": "synth-voice", "subcategory": "neural", "source": "ru",
+    }
+
+
+class VoiceRecordTests(unittest.TestCase):
+    def test_a_voice_becomes_an_english_catalog_row_without_a_hash(self):
+        row = mirror.voice_record(neural())
+        self.assertEqual("Shruti Natural Telugu India", row["displayName"])
+        self.assertEqual("Female voice for Microsoft NeuralVoices. Needs the NeuralVoices "
+                         "add-on installed first.", row["description"])
+        self.assertEqual("", row["sha256"])
+        self.assertEqual({"major": 6, "minor": 0, "patch": 69700}, row["addonVersionNumber"])
+        self.assertEqual({"major": 2099, "minor": 1, "patch": 0}, row["lastTestedVersion"])
+        self.assertNotIn("assetDownloadCount", row)
+
+    def test_vocalizer_one_names_its_language_in_english(self):
+        entry = dict(neural(), name="vocalizer-expressive-voice-yelda Premium High",
+                     summary="Vocalizer expressive1 (Турецкий голос Йельда Премиум высокий)",
+                     subcategory="ve11")
+        self.assertEqual("Turkish, Yelda Premium High", mirror.voice_record(entry)["displayName"])
+
+    def test_flagged_voices_leave_the_page_and_are_reported(self):
+        clean, bad = mirror.voice_record(neural()), mirror.voice_record(dict(neural(), name="other"))
+        bad["scanResults"] = {"virusTotal": [{"last_analysis_stats": {"malicious": 5}}], "vtScanUrl": "x"}
+        with tempfile.TemporaryDirectory() as out:
+            rejected = mirror.write_voice_packs(out, [clean, bad])
+            with open(os.path.join(out, mirror.VOICES_FILE), encoding="utf-8") as f:
+                listed = json.load(f)
+            with open(os.path.join(out, mirror.VOICES_PAGE), encoding="utf-8") as f:
+                page = f.read()
+        self.assertEqual([clean["addonId"]], [row["addonId"] for row in listed])
+        self.assertEqual(["other"], [row["addonId"] for row in rejected])
+        self.assertIn("Shruti Natural Telugu India", page)
+
+
+class VoiceScanTests(unittest.TestCase):
+    def setUp(self):
+        self.voice = mirror.voice_record(neural())
+        self.calls = []
+        patcher = mock.patch.object(mirror.time, "sleep")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def answer(self, responses):
+        def request(path, key, data=None):
+            self.calls.append(path)
+            return responses[path]
+        return mock.patch.object(mirror, "_vt_request", side_effect=request)
+
+    def scan(self, cache_path, now, entries=()):
+        return mirror.virustotal_scans(list(entries), now=now, cache_path=cache_path, key="k",
+                                       voices=[self.voice])
+
+    def test_a_voice_is_read_by_url_then_by_the_hash_virustotal_fetched(self):
+        url_id = mirror._vt_url_id(URL)
+        with tempfile.TemporaryDirectory() as folder:
+            cache = os.path.join(folder, "vt.json")
+            with self.answer({f"urls/{url_id}": (404, None), "urls": (200, {})}):
+                self.scan(cache, 1000)
+            self.assertEqual([f"urls/{url_id}", "urls"], self.calls)
+            self.calls.clear()
+            attributes = {"data": {"attributes": {"last_http_response_content_sha256": SHA}}}
+            stats = {"data": {"attributes": {"last_analysis_stats": {"malicious": 0, "harmless": 60}}}}
+            with self.answer({f"urls/{url_id}": (200, attributes), f"files/{SHA}": (200, stats)}):
+                self.scan(cache, 1000 + mirror.VT_PENDING_RECHECK_SECONDS)
+                self.scan(cache, 2000 + mirror.VT_PENDING_RECHECK_SECONDS)
+        self.assertEqual([f"urls/{url_id}", f"files/{SHA}"], self.calls)
+        self.assertEqual(f"https://www.virustotal.com/gui/file/{SHA}", self.voice["vtScanUrl"])
+
+    def test_voices_wait_while_any_add_on_file_is_due(self):
+        entry = {"name": "addon", "sha256": "b" * 64, "download_url": "https://h/a.nvda-addon"}
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(mirror, "VT_CALLS_PER_BUILD", 1), \
+                self.answer({f"files/{'b' * 64}": (200, {"data": {"attributes": {}}})}):
+            self.scan(os.path.join(folder, "vt.json"), 1000, [entry])
+        self.assertEqual([f"files/{'b' * 64}"], self.calls)
+
+
+def loadVoices():
+    spec = importlib.util.spec_from_file_location("serrebiVoicesUnderTest", VOICES_PATH)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class HelperVoiceTests(unittest.TestCase):
+    def setUp(self):
+        self.module = loadVoices()
+
+    def test_only_https_add_on_rows_without_a_hash_are_voices(self):
+        row = mirror.voice_record(neural())
+        self.assertTrue(self.module.validVoiceRow(row))
+        self.assertFalse(self.module.validVoiceRow(dict(row, sha256=SHA)))
+        self.assertFalse(self.module.validVoiceRow(dict(row, URL="http://nvda.ru/x.nvda-addon")))
+        self.assertFalse(self.module.validVoiceRow(dict(row, URL="https://nvda.ru/x.exe")))
+
+    def test_rows_follow_nvdas_available_filters(self):
+        key = types.SimpleNamespace(AVAILABLE="available")
+        status = types.SimpleNamespace(
+            _StatusFilterKey=key, _statusFilters={"available": {"ok"}},
+            getStatus=lambda model, _key: model.state)
+        channels = types.SimpleNamespace(_channelFilters={"all": {"stable"}})
+        lists = types.SimpleNamespace(AddonListItemVM=lambda model, status: (model.name, status))
+        store = types.SimpleNamespace(_filterChannelKey="all", _filterByEnabledKey=lambda model: True)
+        packs = self.module.VoicePacks()
+        packs.models = [types.SimpleNamespace(name=name, state=state, channel=channel)
+                        for name, state, channel in (("a", "ok", "stable"), ("b", "hidden", "stable"),
+                                                     ("c", "ok", "beta"))]
+        self.assertEqual([("a", "ok")], packs.rows(store, lists, status, channels))
+
+    def test_the_checksum_is_skipped_only_for_listed_voice_links(self):
+        class Downloader:
+            @staticmethod
+            def _checkChecksum(path, data):
+                return False
+        network = types.ModuleType("addonStore.network")
+        network.AddonFileDownloader = Downloader
+        plugin = types.SimpleNamespace(_sourceSupportPatches=[])
+        packs = self.module.VoicePacks()
+        packs.urls = frozenset({URL})
+        with mock.patch.dict(sys.modules, {"addonStore.network": network}):
+            packs.patchChecksum(plugin)
+        voice = types.SimpleNamespace(sha256="", URL=URL)
+        self.assertTrue(Downloader()._checkChecksum("f", voice))
+        self.assertFalse(Downloader()._checkChecksum("f", types.SimpleNamespace(sha256="", URL="https://x/y")))
+        self.assertFalse(Downloader()._checkChecksum("f", types.SimpleNamespace(sha256=SHA, URL=URL)))
+        owner, name, original, _replacement = plugin._sourceSupportPatches[0]
+        setattr(owner, name, original)
+        self.assertFalse(Downloader()._checkChecksum("f", voice))
+
+
+if __name__ == "__main__":
+    unittest.main()

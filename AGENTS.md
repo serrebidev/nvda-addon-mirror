@@ -176,6 +176,16 @@ release file it counts only clicks through that catalog. GitHub keeps no
 count for branch files and the traffic API is owner-only, so raw links stay
 unknown (checked 2026-11-30).
 
+## Voice packs never enter the catalog
+
+nvda.ru's voices and models (`reject_reason` "voice/...") go to
+`voices.json`/`voices.html` (owner, 2026-12-01), never the store list: hashing
+them would pull ~100 GB from nvda.ru. Never download them. Rows carry
+`sha256: ""`; the helper's Voice packs tab skips NVDA's checksum only for a
+model with an empty hash whose URL is in `voices.json`. VirusTotal reaches
+them by URL (`urls/{id}` gives the fetched SHA-256) and only with calls left
+once no add-on file is due; add-ons always come first.
+
 ## Version history files are their own cache
 
 `public/history/{addonid}.json` feeds the helper's Previous versions dialog

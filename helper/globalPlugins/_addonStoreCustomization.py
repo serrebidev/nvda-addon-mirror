@@ -9,8 +9,12 @@ import config
 import wx
 
 _ = getattr(builtins, "_", lambda text: text)
-TABS = ("INSTALLED", "UPDATE", "AVAILABLE", "INCOMPATIBLE", "FAVOURITES")
+TABS = ("INSTALLED", "UPDATE", "AVAILABLE", "INCOMPATIBLE", "FAVOURITES", "VOICES")
 FAVOURITES = "FAVOURITES"
+#: nvda.ru voices and speech models, from the mirror's voices.json.
+VOICES = "VOICES"
+#: Tabs built on NVDA's Available add-ons view.
+_AVAILABLE_TABS = (FAVOURITES, VOICES)
 _SPEC = {
 	"tabOrder": "string_list(default=list())",
 	"hiddenTabs": "string_list(default=list())",
@@ -141,6 +145,11 @@ def hiddenTabs():
 def shownTabs():
 	"""Tabs in display order without the hidden ones; never none at all."""
 	return [key for key in tabOrder() if key not in hiddenTabs()] or tabOrder()
+
+
+def nativeTab(key):
+	"""NVDA's status filter name behind a tab."""
+	return "AVAILABLE" if key in _AVAILABLE_TABS else key
 
 
 def tabDefaults():
@@ -323,7 +332,7 @@ class PreferencesDialog(wx.Dialog):
 		self.sortKeys = ["native"] + [key for key, label in entries]
 		self.sort.Set([_("NVDA default")] + [label for key, label in entries])
 		channels = list(self.feature.channels._channelFilters)
-		if self.current in ("AVAILABLE", "UPDATE"):
+		if nativeTab(self.current) in ("AVAILABLE", "UPDATE"):
 			channels = [channel for channel in channels if channel.name != "EXTERNAL"]
 		self.channelKeys = ["native"] + [channel.name for channel in channels]
 		self.channel.Set([_("NVDA default")] + [channel.displayString for channel in channels])
@@ -394,14 +403,20 @@ class CustomizationFeature:
 		self.plugin = plugin
 		self.dialogs = weakref.WeakSet()
 		self.active = True
+		self.voices = None
 
 
 	def tabLabel(self, key):
-		return _("Favourites") if key == FAVOURITES else self.status._StatusFilterKey[key].displayString
+		if key == FAVOURITES:
+			return _("Favourites")
+		if key == VOICES:
+			# Translators: Add-on Store tab listing nvda.ru voices and speech models.
+			return _("Voice packs")
+		return self.status._StatusFilterKey[key].displayString
 
 
 	def settingSortEntries(self, tab):
-		native = self.status._StatusFilterKey["AVAILABLE" if tab == FAVOURITES else tab] if tab else None
+		native = self.status._StatusFilterKey[nativeTab(tab)] if tab else None
 		fields = [field for field in self.lists.AddonListField
 			if field.name != "publicationDate" and (
 				(field.name == "searchRank" and hasattr(self.lists.AddonListVM, "sortableFields"))
@@ -443,7 +458,7 @@ class CustomizationFeature:
 		store = dialog._storeVM
 		vm = store.listVM
 		channelName = defaults.get("channel", "native")
-		if key == FAVOURITES and channelName == "native":
+		if key in _AVAILABLE_TABS and channelName == "native":
 			channelName = "ALL"
 		for index, channel in enumerate(self.channels._channelFilters):
 			if channel.name == channelName and index < dialog.channelFilterCtrl.GetCount():
@@ -572,6 +587,30 @@ class CustomizationFeature:
 		event.Skip()
 
 
+	def loadVoices(self):
+		"""Load voices.json once; refresh every open Voice packs tab when it lands."""
+		if self.voices is None:
+			return
+		feature = self
+
+		def loaded():
+			if feature.voices.failed:
+				import ui
+				# Translators: The Voice packs tab could not load its list.
+				ui.message(_("Voice packs could not be loaded. Switch tabs to try again."))
+			for dialog in list(feature.dialogs):
+				try:
+					if dialog.IsBeingDeleted() or not getattr(dialog._storeVM, "_serrebiVoices", False):
+						continue
+				except RuntimeError:
+					continue
+				vm = dialog._storeVM
+				vm.listVM.resetListItems(vm._createListItemVMs())
+				vm.detailsVM.listItem = vm.listVM.getSelection()
+				wx.CallAfter(_speakCount, vm.listVM)
+
+		self.voices.load(loaded)
+
 	def installedItem(self, store, item):
 		if item is None:
 			return None
@@ -689,8 +728,7 @@ class CustomizationFeature:
 				dialog = dialogRef()
 				if dialog is not None:
 					dialog._serrebiInitialTab = name
-				return feature.status._StatusFilterKey.AVAILABLE if name == FAVOURITES \
-					else feature.status._StatusFilterKey[name]
+				return feature.status._StatusFilterKey[nativeTab(name)]
 			def callback(method, *arguments):
 				dialog = dialogRef()
 				if feature.active and dialog is not None:
@@ -740,9 +778,7 @@ class CustomizationFeature:
 		def statusKey(dialog):
 			if not getattr(dialog, "_serrebiTabNames", None):
 				return originalStatus.__get__(dialog, type(dialog))
-			key = feature.logicalTab(dialog)
-			return feature.status._StatusFilterKey.AVAILABLE if key == FAVOURITES \
-				else feature.status._StatusFilterKey[key]
+			return feature.status._StatusFilterKey[nativeTab(feature.logicalTab(dialog))]
 
 		def tabChange(dialog, event):
 			if (getattr(dialog, "_serrebiBuildingTabs", False)
@@ -750,6 +786,9 @@ class CustomizationFeature:
 				return
 			dialog._serrebiPendingSort = None
 			dialog._storeVM._serrebiFavourites = feature.logicalTab(dialog) == FAVOURITES
+			dialog._storeVM._serrebiVoices = feature.logicalTab(dialog) == VOICES
+			if dialog._storeVM._serrebiVoices:
+				feature.loadVoices()
 			result = originalTab(dialog, event)
 			feature.syncSort(dialog)
 			feature.refreshColumns(dialog)
@@ -763,13 +802,19 @@ class CustomizationFeature:
 				dialog.enabledFilterCtrl.Enable()
 
 		def title(dialog):
-			if feature.logicalTab(dialog) == FAVOURITES:
-				return "%s - %s (%s)" % (dialog.title, _("Favourites"), dialog._channelFilterKey.displayString)
+			key = feature.logicalTab(dialog)
+			if key in _AVAILABLE_TABS:
+				return "%s - %s (%s)" % (dialog.title, feature.tabLabel(key), dialog._channelFilterKey.displayString)
 			return originalTitle.__get__(dialog, type(dialog))
 
 		def label(dialog):
-			return _("Favourite &add-ons:") if feature.logicalTab(dialog) == FAVOURITES \
-				else originalLabel.__get__(dialog, type(dialog))
+			key = feature.logicalTab(dialog)
+			if key == FAVOURITES:
+				return _("Favourite &add-ons:")
+			if key == VOICES:
+				# Translators: Label of the list in the Voice packs tab.
+				return _("&Voice packs:")
+			return originalLabel.__get__(dialog, type(dialog))
 
 		def columnChange(dialog, event):
 			entries = getattr(dialog, "_serrebiSortEntries", sortEntries(dialog._storeVM.listVM))
@@ -823,6 +868,8 @@ class CustomizationFeature:
 					wx.CallAfter(_speakCount, store.listVM)
 
 		def rows(store):
+			if getattr(store, "_serrebiVoices", False) and feature.voices is not None:
+				return feature.voices.rows(store, feature.lists, feature.status, feature.channels)
 			result = originalRows(store)
 			return feature.favouriteRows(store, result) if getattr(store, "_serrebiFavourites", False) else result
 
@@ -847,6 +894,17 @@ class CustomizationFeature:
 					actionTarget=selected))
 			return result
 
+		try:
+			from globalPlugins._addonStoreVoices import VoicePacks
+			voices = VoicePacks()
+			voices.patchChecksum(self.plugin)
+			self.voices = voices
+		except Exception:  # noqa: BLE001 - the other tabs work without it
+			try:
+				from logHandler import log
+				log.exception("Voice packs tab unavailable")
+			except ImportError:
+				pass
 		for owner, name, replacement in (
 			(dialogClass, "__init__", init), (dialogClass, "_createFilterControls", createControls),
 			(dialogClass, "_statusFilterKey", property(statusKey)),

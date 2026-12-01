@@ -4913,6 +4913,220 @@ def keep_original_es_entries(entries):
 # Filter + transform
 # ---------------------------------------------------------------------------
 
+# ---------------------------------------------------------------------------
+# Voice packs: listed on their own page, never in the store catalog
+# ---------------------------------------------------------------------------
+# nvda.ru publishes about 1,400 voices and speech models as separate add-ons.
+# They stay out of the catalog (owner, 2026-12-01): hashing them would pull
+# about 100 GB from nvda.ru, and they would bury real add-ons in the list.
+# voices.json and voices.html list them with nvda.ru's own download links,
+# and the helper's Voice packs tab reads voices.json. Nothing is downloaded.
+
+VOICES_FILE = "voices.json"
+VOICE_SOURCE_LABEL = "NVDA Add-ons RU voice packs"
+VOICES_PAGE = "voices.html"
+#: subcategory -> (engine shown to users, driver add-on the voice needs).
+VOICE_ENGINES = {
+    "neural": ("Microsoft NeuralVoices", "NeuralVoices"),
+    "rhv": ("RHVoice", "RHVoice"),
+    "ve22": ("Vocalizer Expressive 2", "Vocalizer Expressive 2"),
+    "wv": ("Vocalizer Expressive 2 compact packs", "Vocalizer Expressive 2"),
+    "ve11": ("Vocalizer Expressive 1", "Vocalizer Expressive 1"),
+    "nv55": ("Nuance Vocalizer 5.5", "Nuance Vocalizer 5.5"),
+    "vd52": ("Vocalizer Direct", "Vocalizer Direct"),
+    "silero": ("Silero TTS", "SileroTTS"),
+    "vosk_tts": ("Vosk TTS", "VoskTTS"),
+    "vosk": ("Vosk speech recognition", "VoskSTT"),
+}
+_VOICE_PREFIX = re.compile(
+    r"(?i)^(?:NeuralVoices-voice-|RHVoice-(?:voice|language)-|"
+    r"vocalizer(?:-expressive2?)?-voice-|SileroTTS-model-|VoskSTT-model-|VoskTTS-model-)"
+)
+#: Vocalizer Expressive 1 and Vocalizer Direct IDs name only the voice; their
+#: language is in nvda.ru's Russian summary, "(<language> голос ...)".
+_RU_VOICE_LANGUAGES = {
+    "Американский английский": "American English", "Британский английский": "British English",
+    "Австралийский английский": "Australian English", "Ирландский английский": "Irish English",
+    "Шотландский английский": "Scottish English", "Южноафриканский английский": "South African English",
+    "Итальянский": "Italian", "Русский": "Russian", "Турецкий": "Turkish", "Шведский": "Swedish",
+    "Испанский": "Spanish", "Мексиканский испанский": "Mexican Spanish",
+    "Колумбийский испанский": "Colombian Spanish", "Аргентинский испанский": "Argentinian Spanish",
+    "Португальский": "Portuguese", "Бразильский португальский": "Brazilian Portuguese",
+    "Японский": "Japanese", "Польский": "Polish", "Норвежский": "Norwegian", "Французский": "French",
+    "Канадский французский": "Canadian French", "Немецкий": "German", "Голландский": "Dutch",
+    "Бельгийский Голландский": "Belgian Dutch", "Чешский": "Czech", "Словацкий": "Slovak",
+    "Тайский": "Thai", "Румынский": "Romanian", "Греческий": "Greek", "Индонезийский": "Indonesian",
+    "Корейский": "Korean", "Иврит": "Hebrew", "Венгерский": "Hungarian", "Галисийский": "Galician",
+    "Финский": "Finnish", "Мандаринский тайваньский": "Taiwanese Mandarin",
+    "Мандаринский китайский": "Mandarin Chinese", "Кантонский": "Cantonese", "Датский": "Danish",
+    "Баскский": "Basque", "Арабский": "Arabic", "Каталонский": "Catalan",
+}
+
+
+def voice_record(entry):
+    """One voices.json row: an NVDA store catalog row in English, sha256 empty.
+
+    The helper's Voice packs tab turns these into NVDA's own store models.
+    The file was never downloaded, so there is no SHA-256; the helper lets
+    NVDA install such a row only for links listed here.
+    """
+    engine, driver = VOICE_ENGINES.get(entry.get("subcategory"), ("Other voice packs", ""))
+    title = _VOICE_PREFIX.sub("", entry["name"])
+    title = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", title)
+    title = re.sub(r"[-_\s]+", " ", title).strip()
+    title = title[:1].upper() + title[1:]
+    if entry.get("subcategory") == "nv55":
+        # Their English summary names the language: "Nuance Vocalizer 5.5 - Hungarian eszter".
+        summary = (entry.get("summary") or "").rpartition(" - ")[2].strip()
+        if summary:
+            title = summary[:1].upper() + summary[1:]
+    if entry.get("subcategory") in ("ve11", "vd52"):
+        match = re.search(r"\((.+?) голос", entry.get("summary") or "")
+        language = _RU_VOICE_LANGUAGES.get(match.group(1)) if match else None
+        if language:
+            title = f"{language}, {title}"
+    text = (entry.get("description") or "").casefold()
+    gender = "female" if "женск" in text else "male" if "мужск" in text else ""
+    kind = "speech model" if entry.get("subcategory") in ("silero", "vosk", "vosk_tts") else "voice"
+    description = f"{(gender + ' ' + kind) if gender else kind} for {engine}."
+    description = description[:1].upper() + description[1:]
+    if driver:
+        description += f" Needs the {driver} add-on installed first."
+    version = entry.get("version") or ""
+    number = sanitize_version(version) or (0, 0, 0)
+    low = entry.get("min_nvda") or (0, 0, 0)
+    high = entry.get("last_tested") or (0, 0, 0)
+    record = {
+        "addonId": entry["name"],
+        "displayName": title,
+        "description": description,
+        "publisher": engine,
+        "channel": "stable",
+        "addonVersionName": _ILLEGAL_ID_CHARS_RE.sub("-", version),
+        "addonVersionNumber": {"major": number[0], "minor": number[1], "patch": number[2]},
+        "license": "Unknown",
+        "licenseURL": "",
+        "homepage": "https://nvda-addons.ru/",
+        "sourceURL": "https://nvda-addons.ru/",
+        "URL": entry.get("download_url") or "",
+        "sha256": "",
+        "minNVDAVersion": {"major": low[0], "minor": low[1], "patch": low[2]},
+        "lastTestedVersion": {"major": high[0], "minor": high[1], "patch": high[2]},
+        "submissionTime": int(entry.get("submission_ms") or 0),
+        "legacy": False,
+        "storeSource": VOICE_SOURCE_LABEL,
+        "engine": engine,
+        "driver": driver,
+    }
+    if gender:
+        record["gender"] = gender
+    count = entry.get("asset_download_count")
+    if type(count) is int and count > 0:
+        record["assetDownloadCount"] = count
+    return record
+
+
+def voice_records(entries):
+    """English voices.json rows, grouped in VOICE_ENGINES order, https links only."""
+    order = {key: index for index, key in enumerate(VOICE_ENGINES)}
+    records = [voice_record(entry) for entry in entries
+               if (entry.get("download_url") or "").startswith("https://") and entry.get("name")]
+    unique = {record["addonId"].casefold(): record for record in records}
+    engine_rank = {engine: order[key] for key, (engine, _driver) in VOICE_ENGINES.items()}
+    return sorted(unique.values(), key=lambda record: (
+        engine_rank.get(record["engine"], len(order)), record["displayName"].casefold()))
+
+
+def _build_voices_html(records):
+    import html as html_lib
+    sections = {}
+    for record in records:
+        sections.setdefault(record["engine"], []).append(record)
+    parts = []
+    for engine, rows in sections.items():
+        driver = rows[0]["driver"]
+        items = []
+        for record in rows:
+            details = [record.get("gender", ""),
+                       f"version {record['addonVersionName']}" if record["addonVersionName"] else ""]
+            if record.get("scanResults"):
+                stats = record["scanResults"]["virusTotal"][0]["last_analysis_stats"]
+                details.append(f"VirusTotal: {stats.get('malicious') or 0} engines flag it")
+            items.append(
+                f"<li><a href='{html_lib.escape(record['URL'], quote=True)}'>"
+                f"{html_lib.escape(record['displayName'])}</a>"
+                + "".join(f", {html_lib.escape(part)}" for part in details if part)
+                + "</li>"
+            )
+        needs = (f"<p>Needs the {html_lib.escape(driver)} add-on installed first.</p>"
+                 if driver else "")
+        parts.append(f"<section><h2>{html_lib.escape(engine)} ({len(rows)})</h2>{needs}"
+                     f"<ul>{''.join(items)}</ul></section>")
+    return f"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voice packs — NVDA Add-on Store Mirror</title>
+</head>
+<body>
+<h1>Voice packs and speech models</h1>
+<p>{len(records)} voices and speech models from
+<a href="https://nvda-addons.ru/">nvda-addons.ru</a>. They are not in the
+Add-on Store list. Each link downloads the add-on file from nvda.ru; open it
+to install it in NVDA. In NVDA, the Voice packs tab of the Add-on Store lists
+the same voices and installs them. <a href="index.html">Back to the mirror
+home page</a></p>
+<p><label for="filter">Filter voices</label>:
+<input id="filter" type="search" size="40" autocomplete="off">
+<span id="count" role="status" aria-live="polite"></span></p>
+{''.join(parts)}
+<script>
+(function () {{
+  var input = document.getElementById("filter");
+  var count = document.getElementById("count");
+  var items = Array.prototype.slice.call(document.querySelectorAll("li"));
+  input.addEventListener("input", function () {{
+    var q = input.value.trim().toLowerCase();
+    var shown = 0;
+    items.forEach(function (item) {{
+      var match = !q || item.textContent.toLowerCase().indexOf(q) !== -1;
+      item.hidden = !match;
+      if (match) shown++;
+    }});
+    document.querySelectorAll("section").forEach(function (section) {{
+      section.hidden = !section.querySelector("li:not([hidden])");
+    }});
+    count.textContent = q ? shown + " matching of " + items.length : "";
+  }});
+}})();
+</script>
+</body>
+</html>
+"""
+
+
+def write_voice_packs(out_dir, records):
+    """Write voices.json and voices.html from voice_records() rows.
+
+    Returns rejection rows for voices VirusTotal flagged; they are not listed.
+    """
+    flagged = [record for record in records if record.get("scanResults") and (
+        record["scanResults"]["virusTotal"][0]["last_analysis_stats"].get("malicious") or 0
+    ) >= VT_MALICIOUS_BLOCK]
+    records = [record for record in records if record not in flagged]
+    os.makedirs(out_dir, exist_ok=True)
+    with open(os.path.join(out_dir, VOICES_FILE), "w", encoding="utf-8") as f:
+        json.dump(records, f, ensure_ascii=False, separators=(",", ":"))
+    with open(os.path.join(out_dir, VOICES_PAGE), "w", encoding="utf-8") as f:
+        f.write(_build_voices_html(records))
+    log(f"Voice packs page: {len(records)} voices")
+    return [{"addonId": record["addonId"], "source": "ru",
+             "reason": (f"VirusTotal: {record['scanResults']['virusTotal'][0]['last_analysis_stats']['malicious']}"
+                        " engines flag it as malicious")}
+            for record in flagged]
+
+
 def reject_reason(entry):
     """Return a reason string if the entry should be rejected, else None."""
     name = (entry.get("name") or "").strip()
@@ -5271,7 +5485,7 @@ def _vt_scan_result(sha256, record):
     }
 
 
-def virustotal_scans(entries, now=None, cache_path=None, key=None, priority=()):
+def virustotal_scans(entries, now=None, cache_path=None, key=None, priority=(), voices=()):
     """Attach VirusTotal results to every published file the store lacks them for.
 
     The official store scans what it publishes; nothing else does. A file is
@@ -5285,6 +5499,9 @@ def virustotal_scans(entries, now=None, cache_path=None, key=None, priority=()):
     ``priority`` holds SHA-256s waiting on a verdict before they may publish;
     they are asked about before any backfill. Returns the entries
     VT_MALICIOUS_BLOCK or more engines call malicious.
+
+    ``voices`` are voices.json rows (see voice_scans): they get only the
+    calls left once no add-on file is due (owner, 2026-12-01).
     """
     key = key if key is not None else os.environ.get("VT_API_KEY", "").strip()
     now = time.time() if now is None else now
@@ -5308,6 +5525,7 @@ def virustotal_scans(entries, now=None, cache_path=None, key=None, priority=()):
         return now - record.get("checked", 0) >= VT_PENDING_RECHECK_SECONDS
 
     calls = 0
+    addons_done = True
     if key:
         # Files held back for a verdict first, then never asked, then newest.
         queue = sorted(
@@ -5316,6 +5534,7 @@ def virustotal_scans(entries, now=None, cache_path=None, key=None, priority=()):
                            e["sha256"].lower() in cache,
                            -(e.get("submission_ms") or 0)),
         )
+        addons_done = False
         for e in queue:
             if calls >= VT_CALLS_PER_BUILD or budget["used"] >= VT_DAILY_BUDGET:
                 break
@@ -5356,6 +5575,11 @@ def virustotal_scans(entries, now=None, cache_path=None, key=None, priority=()):
                 log(f"VirusTotal answered HTTP {status} for {e.get('name')}; retried later")
                 continue
             cache[sha] = record
+        else:
+            # Every due add-on file was asked about: voices may have the rest.
+            addons_done = True
+        if addons_done and voices:
+            calls = voice_scans(voices, cache, budget, key, now, calls)
         if calls:
             cache["__budget__"] = budget
             os.makedirs(os.path.dirname(cache_path) or ".", exist_ok=True)
@@ -5375,10 +5599,98 @@ def virustotal_scans(entries, now=None, cache_path=None, key=None, priority=()):
             blocked.append(e)
     log(f"VirusTotal: {scanned}/{len(scannable)} non-store files scanned; "
         f"{calls} API calls this build, {budget.get('used', 0)} today")
+    if voices:
+        attach_voice_scans(voices, cache)
     return blocked
 
 
-def virustotal_gate(results, previous):
+def _vt_url_id(url):
+    import base64
+    return base64.urlsafe_b64encode(url.encode("utf-8")).decode("ascii").rstrip("=")
+
+
+def voice_scans(voices, cache, budget, key, now, calls):
+    """Spend leftover VirusTotal calls on voice packs; returns the call count.
+
+    The mirror never downloads a voice, so it has no SHA-256. VirusTotal's
+    record for the download URL names the SHA-256 of what it fetched
+    (``last_http_response_content_sha256``); the file verdict is cached
+    under that hash like any add-on's. A URL VirusTotal has never seen is
+    submitted once, and VirusTotal fetches it itself.
+    """
+    def spend(path, data=None):
+        nonlocal calls
+        if calls:
+            time.sleep(VT_CALL_SPACING_SECONDS)
+        calls += 1
+        budget["used"] += 1
+        return _vt_request(path, key, data)
+
+    def room():
+        return calls < VT_CALLS_PER_BUILD and budget["used"] < VT_DAILY_BUDGET
+
+    for row in voices:
+        if not room():
+            break
+        url = row.get("URL") or ""
+        if not url.startswith("https://"):
+            continue
+        record = dict(cache.get("url:" + url) or {})
+        sha = record.get("sha256")
+        verdict = cache.get(sha) if sha else None
+        if sha and not (isinstance(verdict, dict) and verdict.get("stats")
+                        and now - verdict.get("checked", 0) < VT_REFRESH_SECONDS):
+            if isinstance(verdict, dict) and not verdict.get("stats") \
+                    and now - verdict.get("checked", 0) < VT_PENDING_RECHECK_SECONDS:
+                continue
+            status, body = spend(f"files/{sha}")
+            if status == 429:
+                log("VirusTotal quota reached; the rest wait for a later build")
+                break
+            if status == 200:
+                stats = (body or {}).get("data", {}).get("attributes", {}).get("last_analysis_stats")
+                cache[sha] = ({"checked": now, "stats": stats} if _vt_engine_count(stats)
+                              else {"checked": now})
+            elif status == 404:
+                # The hash it fetched is gone; read the URL record again.
+                record.pop("sha256", None)
+                cache["url:" + url] = record
+            continue
+        if sha or ("checked" in record and now - record["checked"] < VT_PENDING_RECHECK_SECONDS):
+            continue
+        status, body = spend(f"urls/{_vt_url_id(url)}")
+        if status == 429:
+            log("VirusTotal quota reached; the rest wait for a later build")
+            break
+        record["checked"] = now
+        if status == 200:
+            fetched = (body or {}).get("data", {}).get("attributes", {}).get(
+                "last_http_response_content_sha256")
+            if isinstance(fetched, str) and re.fullmatch(r"[0-9a-f]{64}", fetched.lower()):
+                record["sha256"] = fetched.lower()
+        elif status == 404 and room() and (
+                "submitted" not in record or now - record["submitted"] >= VT_RESUBMIT_SECONDS):
+            status, _body = spend("urls", {"url": url})
+            if status == 200:
+                record["submitted"] = now
+        cache["url:" + url] = record
+    return calls
+
+
+def attach_voice_scans(voices, cache):
+    """Give voice rows the scanResults their cached verdicts support."""
+    scanned = 0
+    for row in voices:
+        sha = (cache.get("url:" + (row.get("URL") or "")) or {}).get("sha256")
+        scan = _vt_scan_result(sha, cache.get(sha)) if sha else None
+        if scan:
+            row["scanResults"] = scan
+            row["vtScanUrl"] = scan["vtScanUrl"]
+            scanned += 1
+    log(f"VirusTotal: {scanned}/{len(voices)} voice packs scanned")
+
+
+def virustotal_gate(results, previous, voices=()):
     """Scan (entry, digest, size) results; drop what VirusTotal flags.
 
     Returns (kept results, rejection rows). Every file publishes at once (the
@@ -5395,7 +5707,7 @@ def virustotal_gate(results, previous):
         and e["sha256"].lower() not in published_shas
     }
     flagged = {id(e) for e in virustotal_scans(
-        [e for e, _d, _s in results], priority=new_files)}
+        [e for e, _d, _s in results], priority=new_files, voices=voices)}
     kept, held = [], []
     for item in results:
         e = item[0]
@@ -6402,6 +6714,9 @@ def _build_index_html(stats, rejected, site_base_url):
         "<h2>Data files</h2>"
         "<ul>"
         "<li><a href='addons.json'>addons.json</a>: the full catalog, in English.</li>"
+        "<li><a href='voices.html'>Voice packs and speech models</a> from "
+        "nvda-addons.ru, kept out of the store list (also <a href='voices.json'>"
+        "voices.json</a>).</li>"
         "<li><a href='stats.json'>stats.json</a>: build counts and NVDA versions.</li>"
         "<li><a href='cacheHash.json'>cacheHash.json</a>: one hash for the whole catalog.</li>"
         f"<li><a href='rejected.html'>{len(rejected)} add-ons that did not "
@@ -7069,14 +7384,19 @@ def main():
 
     # 2. Filter.
     todo = []
+    voice_entries = []
     for e in all_entries:
         reason = reject_reason(e)
+        if reason and reason.startswith("voice/"):
+            voice_entries.append(e)
         if reason:
             rejected.append({"addonId": e.get("name"), "source": e.get("source"),
                              "reason": reason})
             continue
         todo.append(e)
     log(f"After filter: {len(todo)} accepted, {len(rejected)} rejected")
+    # nvda.ru voices: their own page and the helper's tab, never the catalog.
+    voices = voice_records(voice_entries) if "ru" in sources else None
     independent = {
         source: [e for e in todo if e["source"] == source]
         for source in COMMUNITY_CATALOG_SOURCES if source in sources
@@ -7338,7 +7658,7 @@ def main():
         except (OSError, ValueError):
             previous = []
         results, held = virustotal_gate(
-            results, previous if isinstance(previous, list) else [])
+            results, previous if isinstance(previous, list) else [], voices or ())
         rejected.extend(held)
 
     # A fresh manifest can correct the ID used to match sibling records.
@@ -7482,6 +7802,8 @@ def main():
         back_compat_by_ver,
         site_base_url=args.site_base_url,
     )
+    if voices is not None:
+        rejected.extend(write_voice_packs(args.out, voices))
     digests = {id(e): digest for e, digest, _size in results}
     for source, entries in independent.items():
         source_ids = {id(e) for e in entries}

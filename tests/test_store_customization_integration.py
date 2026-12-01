@@ -487,7 +487,7 @@ class StoreCustomizationIntegrationTests(unittest.TestCase):
         dialog = self._dialog(nativeSelection=0)
         self.feature.rebuildTabs(dialog)
         self.assertEqual(
-            ["FAVOURITES", "UPDATE", "AVAILABLE", "INSTALLED", "INCOMPATIBLE"],
+            ["FAVOURITES", "UPDATE", "AVAILABLE", "INSTALLED", "INCOMPATIBLE", "VOICES"],
             dialog._serrebiTabNames,
         )
         self.assertEqual("Installed", dialog.addonListTabs.labels[3])

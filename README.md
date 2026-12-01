@@ -87,7 +87,8 @@ More serrebi projects: [projects.serrebiradio.com](https://projects.serrebiradio
 2. Rejects candidates that cannot be safely installed through NVDA's store:
    - no download URL,
    - missing / template add-on id,
-   - voice and speech/data packs from the Russian catalog.
+   - voice and speech/data packs from the Russian catalog. These go to
+     their own list instead; see "Voice packs" below.
    Every source otherwise retains its entries, including free-form version
    strings and any upstream scan metadata. A catalog that states no usable
    version is not trusted over the add-on itself. That covers both a
@@ -145,7 +146,7 @@ https://nvda.serrebiradio.com
 Three ways to do this:
 
 1. **Install the helper add-on** — latest build:
-   [Download addonStoreMirror 1.17.0](https://git.serrebiradio.com/serrebi/nvda-addon-mirror/releases/download/v1.17.0/addonStoreMirror-1.17.0.nvda-addon).
+   [Download addonStoreMirror 1.18.0](https://git.serrebiradio.com/serrebi/nvda-addon-mirror/releases/download/v1.18.0/addonStoreMirror-1.18.0.nvda-addon).
    It sets `[addonStore] baseServerURL` to the mirror on startup and restores it
    when disabled — the same mechanism
    [nvdacn/NVDAUpdateMirror](https://github.com/nvdacn/NVDAUpdateMirror) uses.
@@ -342,6 +343,26 @@ The site publishes [rejected.html](https://nvda.serrebiradio.com/rejected.html)
 — every candidate excluded while building the mirror, grouped by reason
 (voice/data packs skipped, no download URL, …), with an
 in-page filter. The same data is available as JSON at `rejected.json`.
+
+## Voice packs
+
+nvda-addons.ru publishes about 1,400 voices and speech models (NeuralVoices,
+RHVoice, Vocalizer, Silero and Vosk) as separate add-ons. They stay out of the
+store list, which they would bury, and the mirror never downloads them:
+hashing them would pull about 100 GB from nvda.ru. Each build writes them,
+with English names, to [`voices.html`](https://nvda.serrebiradio.com/voices.html)
+and `voices.json`, linking to nvda.ru's own files.
+
+The helper adds a **Voice packs** tab to the Add-on Store. It is an ordinary
+add-on list: the same details pane, search, filters and **Install** action as
+Available add-ons. NVDA normally checks every download against the catalog's
+SHA-256. A voice has none, so the helper skips that check only for a link
+listed in `voices.json`.
+
+VirusTotal scans voices with the calls left over once no add-on file is
+waiting, and a voice that 3 or more engines call malicious leaves the list.
+VirusTotal's record for the download URL names the SHA-256 of the file it
+fetched, so a voice is scanned without the mirror downloading it.
 
 ## Version history
 

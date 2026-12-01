@@ -1,0 +1,116 @@
+"""The Voice packs tab: nvda.ru voices as ordinary Add-on Store rows.
+
+nvda.ru's voices and speech models stay out of the Store catalog. The mirror
+lists them in voices.json as catalog rows without a SHA-256, because it never
+downloads them. This module turns those rows into NVDA's own store models, so
+the tab looks and acts like Available add-ons: same list, details pane,
+search, filters and Install action. NVDA's download checksum is skipped only
+for a row that came from voices.json with an empty hash.
+"""
+import builtins
+import importlib
+import json
+import threading
+from urllib.parse import urlsplit
+from urllib.request import Request, urlopen
+
+_ = getattr(builtins, "_", lambda text: text)
+
+VOICES = "VOICES"
+VOICES_URL = "https://nvda.serrebiradio.com/voices.json"
+MAX_VOICES_BYTES = 8 * 1024 * 1024
+
+
+def validVoiceRow(row):
+	url = row.get("URL") if isinstance(row, dict) else None
+	return (isinstance(url, str) and url.startswith("https://")
+		and urlsplit(url).path.casefold().endswith(".nvda-addon")
+		and isinstance(row.get("addonId"), str) and row["addonId"].strip()
+		and isinstance(row.get("displayName"), str) and row.get("sha256") == "")
+
+
+def fetchVoices():
+	"""voices.json rows NVDA can model; raises when the mirror is unreachable."""
+	request = Request(VOICES_URL, headers={"User-Agent": "addonStoreMirror"})
+	with urlopen(request, timeout=30) as response:
+		body = response.read(MAX_VOICES_BYTES + 1)
+	if len(body) > MAX_VOICES_BYTES:
+		raise ValueError("The voice pack list is too large")
+	data = json.loads(body.decode("utf-8"))
+	return [row for row in data if validVoiceRow(row)] if isinstance(data, list) else []
+
+
+class VoicePacks:
+	"""voices.json, loaded once per NVDA session, as store models."""
+
+	def __init__(self):
+		self.models = None
+		self.urls = frozenset()
+		self.loading = False
+		self.failed = False
+		self.lock = threading.Lock()
+
+	def isVoice(self, model):
+		"""A row from voices.json: no hash to check, and a listed link."""
+		return getattr(model, "sha256", None) == "" and getattr(model, "URL", None) in self.urls
+
+	def load(self, onLoaded):
+		"""Start loading unless loaded or loading; onLoaded() runs on the GUI thread."""
+		with self.lock:
+			if self.models is not None or self.loading:
+				return
+			self.loading = True
+
+		def run():
+			models, failed = [], False
+			try:
+				factory = importlib.import_module("addonStore.models.addon")._createStoreModelFromData
+				for row in fetchVoices():
+					try:
+						models.append(factory(row))
+					except Exception:  # noqa: BLE001 - one bad row must not hide the rest
+						continue
+			except Exception:  # noqa: BLE001 - reported once, retried next time the tab opens
+				from logHandler import log
+				log.warning("Voice packs unavailable", exc_info=True)
+				failed = True
+			with self.lock:
+				self.loading = False
+				self.failed = failed
+				if not failed:
+					self.urls = frozenset(model.URL for model in models)
+					self.models = models
+			import wx
+			wx.CallAfter(onLoaded)
+
+		threading.Thread(target=run, name="serrebiVoicePacks", daemon=True).start()
+
+	def rows(self, store, lists, status, channels):
+		"""List items for the tab, filtered the way NVDA filters Available add-ons."""
+		available = status._StatusFilterKey.AVAILABLE
+		result = []
+		for model in self.models or ():
+			state = status.getStatus(model, available)
+			if (state in status._statusFilters[available]
+					and model.channel in channels._channelFilters[store._filterChannelKey]
+					and store._filterByEnabledKey(model)):
+				result.append(lists.AddonListItemVM(model=model, status=state))
+		return result
+
+	def patchChecksum(self, plugin):
+		"""Let NVDA's own downloader install a voice; every other file is still checked."""
+		network = importlib.import_module("addonStore.network")
+		owner = network.AddonFileDownloader
+		original = owner.__dict__["_checkChecksum"]
+		check = original.__func__ if isinstance(original, staticmethod) else original
+		packs = self
+
+		def checksum(addonFilePath, addonData):
+			if packs.isVoice(addonData):
+				return True
+			return check(addonFilePath, addonData)
+
+		replacement = staticmethod(checksum)
+		owner._checkChecksum = replacement
+		# Restored as the staticmethod itself, so NVDA's self._checkChecksum keeps working.
+		plugin._sourceSupportPatches.append((owner, "_checkChecksum", original, replacement))

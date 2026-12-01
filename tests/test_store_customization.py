@@ -135,7 +135,7 @@ class StoreCustomizationTests(unittest.TestCase):
 
     def test_ordered_keys_and_configuration_validation_keep_only_known_values(self):
         self.assertEqual(
-            ["UPDATE", "AVAILABLE", "INSTALLED", "INCOMPATIBLE", "FAVOURITES"],
+            ["UPDATE", "AVAILABLE", "INSTALLED", "INCOMPATIBLE", "FAVOURITES", "VOICES"],
             self.module.orderedKeys(["UPDATE", "UPDATE", 4, "missing", "AVAILABLE"], self.module.TABS),
         )
         self.config.conf["serrebiStore"].update({
@@ -152,7 +152,7 @@ class StoreCustomizationTests(unittest.TestCase):
         settings = self.config.conf["serrebiStore"]
         self.assertEqual(list(self.module.TABS), self.module.shownTabs())
         settings.update({"tabOrder": ["AVAILABLE"], "hiddenTabs": ["UPDATE", "FAVOURITES", 3]})
-        self.assertEqual(["AVAILABLE", "INSTALLED", "INCOMPATIBLE"], self.module.shownTabs())
+        self.assertEqual(["AVAILABLE", "INSTALLED", "INCOMPATIBLE", "VOICES"], self.module.shownTabs())
         settings["hiddenTabs"] = list(self.module.TABS)
         self.assertEqual(self.module.tabOrder(), self.module.shownTabs())
 
