@@ -5163,6 +5163,24 @@ def voice_catalog_rows(records, taken):
     return rows
 
 
+VOICE_CATALOG_DIR = "voices"
+
+
+def write_voice_catalogs(out_dir, rows, api_versions, back_compat_by_ver, dump):
+    """voices/{apiVersion}.json for every published API version, like the catalog.
+
+    One set for every language: voice rows are English. Every version the
+    catalog publishes gets a file, so the helper never asks for a missing one.
+    """
+    folder = os.path.join(out_dir, VOICE_CATALOG_DIR)
+    os.makedirs(folder, exist_ok=True)
+    for ver in api_versions:
+        selected = rows if ver == "latest" else _compatible_for_api_version(
+            rows, parse_api_version(ver) or (0, 0, 0), back_compat_by_ver[ver])
+        with open(os.path.join(folder, f"{ver}.json"), "wb") as f:
+            f.write(dump(selected))
+
+
 def write_voice_packs(out_dir, records):
     """Write voices.json and voices.html from voice_records() rows.
 
@@ -8028,10 +8046,12 @@ def main():
     for e, digest, size in results:
         if id(e) in combined_ids:
             output.append(transform(e, digest))
+    # Voices are store rows too, but in voices/{apiVersion}.json: helper 1.19.1
+    # merges them into NVDA's catalog for its Voice packs tab, so NVDA without
+    # the helper never lists them under Available add-ons (owner, 2026-12-01).
+    voice_rows = voice_catalog_rows(voices or (), {o["addonId"].casefold() for o in output})
+    voice_rows.sort(key=lambda o: o["addonId"])
     if voices:
-        # The helper shows them only on its Voice packs tab (owner, 2026-12-01).
-        voice_rows = voice_catalog_rows(voices, {o["addonId"].casefold() for o in output})
-        output.extend(voice_rows)
         log(f"Voice packs in the catalog: {len(voice_rows)}")
 
     rejected.extend(download_failed)
@@ -8105,6 +8125,8 @@ def main():
     # single global cacheHash.json, not one per language.
     hasher = hashlib.sha256()
     hasher.update(canonical_bytes)
+    # NVDA caches the merged catalog under this hash, so voices move it too.
+    hasher.update(b"\x00voices" + dump(voice_rows))
     for ver in api_versions:
         if ver == "latest":
             continue
@@ -8155,6 +8177,7 @@ def main():
     )
     if voices is not None:
         rejected.extend(write_voice_packs(args.out, voices))
+        write_voice_catalogs(args.out, voice_rows, api_versions, back_compat_by_ver, dump)
     digests = {id(e): digest for e, digest, _size in results}
     for source, entries in independent.items():
         source_ids = {id(e) for e in entries}

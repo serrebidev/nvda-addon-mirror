@@ -348,6 +348,17 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				if getattr(dataManagerModule, functionName, None) is original:
 					self._rememberPatch(dataManagerModule, functionName, createModel)
 
+			managerClass = getattr(dataManagerModule, "_DataManager", None)
+			originalFetch = getattr(managerClass, "_getLatestAddonsDataForVersion", None)
+			if originalFetch is not None:
+
+				def fetchWithVoices(manager, apiVersion, _original=originalFetch):
+					# NVDA caches and update-checks what this returns, so merged voices
+					# install and update like any add-on.
+					return _withVoiceCatalog(manager, apiVersion, _original(manager, apiVersion))
+
+				self._rememberPatch(managerClass, "_getLatestAddonsDataForVersion", fetchWithVoices)
+
 			modelBase = modelModule._AddonGUIModel
 			originalAsDict = modelBase.asdict
 
@@ -1664,6 +1675,27 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			evt.Skip()
 
 		return onDestroy
+
+
+def _withVoiceCatalog(manager, apiVersion, data):
+	"""Append the mirror's voice rows to a catalog NVDA fetched from the mirror.
+
+	Voices live in voices/{apiVersion}.json, not the main catalog, so NVDA
+	without this helper never lists them under Available add-ons. Asked only
+	after NVDA's own fetch succeeded; any failure keeps NVDA's catalog as is.
+	"""
+	if not data:
+		return data
+	try:
+		network = importlib.import_module("addonStore.network")
+		url = network._getAddonStoreURL(manager._preferredChannel, manager._lang, apiVersion)
+		if not url.startswith(MIRROR_STORE_URL + "/"):
+			return data
+		from globalPlugins._addonStoreVoices import fetchVoiceCatalog, mergeVoiceCatalog
+		return mergeVoiceCatalog(data, fetchVoiceCatalog(MIRROR_STORE_URL, apiVersion))
+	except Exception:
+		log.warning("Voice packs could not be added to the Add-on Store catalog", exc_info=True)
+		return data
 
 
 def _getModelSource(model):

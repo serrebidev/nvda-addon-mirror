@@ -26,6 +26,38 @@ VOICES_URL = "https://nvda.serrebiradio.com/voices.json"
 MAX_VOICES_BYTES = 8 * 1024 * 1024
 
 
+MAX_VOICE_CATALOG_BYTES = 32 * 1024 * 1024
+
+
+def fetchVoiceCatalog(baseURL, apiVersion):
+	"""The mirror's voices/{apiVersion}.json bytes; raises on any failure."""
+	request = Request(f"{baseURL}/voices/{apiVersion}.json", headers={"User-Agent": "addonStoreMirror"})
+	with urlopen(request, timeout=30) as response:
+		body = response.read(MAX_VOICE_CATALOG_BYTES + 1)
+	if len(body) > MAX_VOICE_CATALOG_BYTES:
+		raise ValueError("The voice catalog is too large")
+	return body
+
+
+def mergeVoiceCatalog(data, voices):
+	"""NVDA's catalog bytes with the mirror's voice rows appended.
+
+	Only rows marked as voices are taken, and never one whose channel and ID
+	the catalog already holds. Anything unreadable leaves the catalog as it was.
+	"""
+	catalog = json.loads(data)
+	rows = json.loads(voices)
+	if not isinstance(catalog, list) or not isinstance(rows, list):
+		return data
+	taken = {(row.get("channel"), str(row.get("addonId")).casefold())
+		for row in catalog if isinstance(row, dict)}
+	added = [row for row in rows if isinstance(row, dict) and row.get("storeSource") == VOICE_SOURCE
+		and (row.get("channel"), str(row.get("addonId")).casefold()) not in taken]
+	if not added:
+		return data
+	return json.dumps(catalog + added, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
+
 def validVoiceRow(row):
 	url = row.get("URL") if isinstance(row, dict) else None
 	return (isinstance(url, str) and url.startswith("https://")
