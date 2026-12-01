@@ -185,7 +185,22 @@ unknown (checked 2026-11-30).
 
 nvda.ru's voices and models (`reject_reason` "voice/...") go to
 `voices.json`/`voices.html` (owner, 2026-12-01), never the store list: hashing
-them would pull ~100 GB from nvda.ru. Never download them. Rows carry
+them would pull ~100 GB from nvda.ru. The build never downloads them, with
+one exception: `clamav_voice_scans()`. Only once VirusTotal's daily budget is
+spent (or it answered 429), each voice VirusTotal has not scanned is
+downloaded once, scanned by the Mac's clamd, and deleted, for at most
+`CLAMAV_SECONDS_PER_BUILD`. The verdict is cached per URL as `clam:{url}` in
+`virusTotal.json`; a voice is never downloaded twice (a failed download
+retries after `CLAMAV_RETRY_SECONDS`). Clean lists the voice, infected
+rejects it, `incomplete` (clamd limits, or over 4000 MB) waits for
+VirusTotal. A ClamAV verdict is never written as `scanResults`: NVDA shows
+that field as VirusTotal's. Signatures older than
+`CLAMAV_MAX_DB_AGE_SECONDS` scan nothing. Mac setup: Homebrew `clamav`,
+`/opt/homebrew/etc/clamav/clamd.conf` (every detection on, limits at
+maximum), `brew services` runs clamd, and
+`~/Library/LaunchAgents/local.clamav.freshclam.plist` checks hourly. Its
+`ERROR: NULL X509 store` is a cosmetic upstream bug (cisco-talos/clamav
+#1421); databases still pass their signature test. Rows carry
 `sha256: ""`; the helper's Voice packs tab skips NVDA's checksum only for a
 model with an empty hash whose URL is in `voices.json`. VirusTotal reaches
 them by URL (`urls/{id}` gives the fetched SHA-256) and only with calls left

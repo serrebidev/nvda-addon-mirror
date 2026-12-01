@@ -5052,6 +5052,8 @@ def _build_voices_html(records, waiting=0):
             if record.get("scanResults"):
                 stats = record["scanResults"]["virusTotal"][0]["last_analysis_stats"]
                 details.append(f"VirusTotal: {stats.get('malicious') or 0} engines flag it")
+            elif (record.get("clamav") or {}).get("result") == "clean":
+                details.append("ClamAV: clean, VirusTotal scan pending")
             items.append(
                 f"<li><a href='{html_lib.escape(record['URL'], quote=True)}'>"
                 f"{html_lib.escape(record['displayName'])}</a>"
@@ -5073,8 +5075,8 @@ def _build_voices_html(records, waiting=0):
 <h1>Voice packs and speech models</h1>
 <p>{len(records)} voices and speech models from
 <a href="https://nvda-addons.ru/">nvda-addons.ru</a>, each scanned by
-VirusTotal. {waiting} more appear once VirusTotal has scanned them, English
-voices first. They are not in the
+VirusTotal, or by ClamAV while VirusTotal's daily quota is spent. {waiting}
+more appear once they have been scanned, English voices first. They are not in the
 Add-on Store list. Each link downloads the add-on file from nvda.ru; open it
 to install it in NVDA. In NVDA, the Voice packs tab of the Add-on Store lists
 the same voices and installs them. <a href="index.html">Back to the mirror
@@ -5111,24 +5113,37 @@ home page</a></p>
 def write_voice_packs(out_dir, records):
     """Write voices.json and voices.html from voice_records() rows.
 
-    Returns rejection rows for voices VirusTotal flagged; they are not listed.
+    Returns rejection rows for voices VirusTotal or ClamAV flagged; they are
+    not listed.
     """
-    flagged = [record for record in records if record.get("scanResults") and (
-        record["scanResults"]["virusTotal"][0]["last_analysis_stats"].get("malicious") or 0
-    ) >= VT_MALICIOUS_BLOCK]
-    # Nothing is listed before VirusTotal has scanned it (owner, 2026-12-01).
-    waiting = sum(1 for record in records if not record.get("scanResults"))
-    records = [record for record in records if record.get("scanResults") and record not in flagged]
+    def vt_malicious(record):
+        return (record["scanResults"]["virusTotal"][0]["last_analysis_stats"].get("malicious") or 0
+                if record.get("scanResults") else 0)
+
+    def clam(record):
+        return (record.get("clamav") or {}).get("result")
+
+    flagged = [record for record in records
+               if vt_malicious(record) >= VT_MALICIOUS_BLOCK or clam(record) == "infected"]
+    # Nothing is listed before VirusTotal, or ClamAV when VirusTotal's quota
+    # ran out, has scanned it clean (owner, 2026-12-01).
+    safe = [record for record in records if record not in flagged
+            and (record.get("scanResults") or clam(record) == "clean")]
+    waiting = len(records) - len(flagged) - len(safe)
+    rejections = [{"addonId": record["addonId"], "source": "ru",
+                   "reason": (f"VirusTotal: {vt_malicious(record)} engines flag it as malicious"
+                              if vt_malicious(record) >= VT_MALICIOUS_BLOCK else
+                              "ClamAV: " + ", ".join(record["clamav"]["signatures"]))}
+                  for record in flagged]
+    records = safe
     os.makedirs(out_dir, exist_ok=True)
     with open(os.path.join(out_dir, VOICES_FILE), "w", encoding="utf-8") as f:
         json.dump(records, f, ensure_ascii=False, separators=(",", ":"))
     with open(os.path.join(out_dir, VOICES_PAGE), "w", encoding="utf-8") as f:
         f.write(_build_voices_html(records, waiting))
-    log(f"Voice packs page: {len(records)} voices; {waiting} wait for VirusTotal")
-    return [{"addonId": record["addonId"], "source": "ru",
-             "reason": (f"VirusTotal: {record['scanResults']['virusTotal'][0]['last_analysis_stats']['malicious']}"
-                        " engines flag it as malicious")}
-            for record in flagged]
+    log(f"Voice packs page: {len(records)} voices; {waiting} wait for a scan; "
+        f"{len(flagged)} flagged")
+    return rejections
 
 
 def reject_reason(entry):
@@ -5480,6 +5495,12 @@ def _vt_request(path, key, data=None):
         return exc.code, None
 
 
+def _vt_quota_gone(budget):
+    """VirusTotal answered 429: today's quota is spent, so ask nothing more today."""
+    budget["used"] = max(budget["used"], VT_DAILY_BUDGET)
+    log("VirusTotal quota reached; the rest wait for a later build")
+
+
 def _vt_pending_wait(record, now):
     """How long to wait before asking again about a file still unscanned."""
     if record.get("unreachable"):
@@ -5570,7 +5591,7 @@ def virustotal_scans(entries, now=None, cache_path=None, key=None, priority=(), 
             calls += 1
             budget["used"] += 1
             if status == 429:
-                log("VirusTotal quota reached; the rest wait for a later build")
+                _vt_quota_gone(budget)
                 break
             if status == 200:
                 attributes = (body or {}).get("data", {}).get("attributes", {})
@@ -5622,7 +5643,11 @@ def virustotal_scans(entries, now=None, cache_path=None, key=None, priority=(), 
             addons_done = True
         if addons_done and voices:
             calls = voice_scans(voices, cache, budget, key, now, calls)
-        if calls:
+        clam = False
+        if voices and budget["used"] >= VT_DAILY_BUDGET:
+            attach_voice_scans(voices, cache, quiet=True)
+            clam = clamav_voice_scans(voices, cache, now)
+        if calls or clam:
             cache["__budget__"] = budget
             os.makedirs(os.path.dirname(cache_path) or ".", exist_ok=True)
             with open(cache_path + ".tmp", "w", encoding="utf-8") as f:
@@ -5692,7 +5717,7 @@ def voice_scans(voices, cache, budget, key, now, calls):
                 continue
             status, body = spend(f"files/{sha}")
             if status == 429:
-                log("VirusTotal quota reached; the rest wait for a later build")
+                _vt_quota_gone(budget)
                 break
             if status == 200:
                 stats = (body or {}).get("data", {}).get("attributes", {}).get("last_analysis_stats")
@@ -5707,7 +5732,7 @@ def voice_scans(voices, cache, budget, key, now, calls):
             continue
         status, body = spend(f"urls/{_vt_url_id(url)}")
         if status == 429:
-            log("VirusTotal quota reached; the rest wait for a later build")
+            _vt_quota_gone(budget)
             break
         record["checked"] = now
         if status == 200:
@@ -5724,7 +5749,119 @@ def voice_scans(voices, cache, budget, key, now, calls):
     return calls
 
 
-def attach_voice_scans(voices, cache):
+# ClamAV fallback for voice packs (owner, 2026-12-01): only once VirusTotal's
+# daily budget is spent. Each voice VirusTotal has not scanned is downloaded
+# once, scanned by the Mac's clamd (every detection on, limits at maximum,
+# freshclam hourly), and deleted. The verdict is cached per URL; a voice is
+# never downloaded twice.
+CLAMAV_SECONDS_PER_BUILD = int(os.environ.get("MIRROR_CLAMAV_SECONDS") or 15 * 60)
+#: Signatures older than this mean freshclam has stopped; scan nothing.
+CLAMAV_MAX_DB_AGE_SECONDS = 2 * 24 * 60 * 60
+#: clamd's own ceiling (MaxScanSize/MaxFileSize 4000M); larger is unscannable.
+CLAMAV_MAX_BYTES = 4000 * 1024 * 1024
+#: A download that failed is tried again after this long, not every build.
+CLAMAV_RETRY_SECONDS = 7 * 24 * 60 * 60
+#: clamd reports what it could not finish under this name, not as a threat.
+CLAMAV_INCOMPLETE = "Heuristics.Limits.Exceeded"
+
+
+def clamav_database(clamdscan, now):
+    """The signature version clamd has loaded, or None when it is stale or down."""
+    import subprocess
+    try:
+        out = subprocess.run([clamdscan, "--version"], capture_output=True, text=True,
+                             timeout=60).stdout.strip()
+        # "ClamAV 1.5.5/28198/Mon Nov 30 23:26:42 2026"
+        _engine, version, built = out.split("/", 2)
+        age = now - time.mktime(time.strptime(built.strip(), "%a %b %d %H:%M:%S %Y"))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        log("ClamAV: clamd is not answering; voices wait for a later build")
+        return None
+    if age > CLAMAV_MAX_DB_AGE_SECONDS:
+        log(f"ClamAV: signatures {version} are {age / 86400:.1f} days old; check freshclam")
+        return None
+    return version
+
+
+def clamav_scan_file(clamdscan, path):
+    """("clean"|"infected"|"incomplete", signatures) or None when clamd failed."""
+    import subprocess
+    try:
+        done = subprocess.run([clamdscan, "--no-summary", "--fdpass", path],
+                              capture_output=True, text=True, timeout=60 * 60)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if done.returncode == 0:
+        return "clean", []
+    found = [line.rsplit(": ", 1)[-1][:-len(" FOUND")]
+             for line in done.stdout.splitlines() if line.endswith(" FOUND")]
+    if done.returncode != 1 or not found:
+        return None
+    if all(name.startswith(CLAMAV_INCOMPLETE) for name in found):
+        return "incomplete", found
+    return "infected", [name for name in found if not name.startswith(CLAMAV_INCOMPLETE)]
+
+
+def clamav_voice_scans(voices, cache, now, clamdscan=None):
+    """Download, scan and delete voices VirusTotal has not scanned; True if any changed."""
+    import shutil
+    import tempfile
+    clamdscan = clamdscan or shutil.which("clamdscan")
+    todo = [row for row in sorted(voices, key=lambda row: not is_english_voice(row))
+            if not row.get("scanResults")
+            and (row.get("URL") or "").startswith("https://")
+            and not (cache.get("clam:" + row["URL"]) or {}).get("result")
+            and now - (cache.get("clam:" + row["URL"]) or {}).get("failed", 0) >= CLAMAV_RETRY_SECONDS]
+    if not todo or not clamdscan:
+        return False
+    database = clamav_database(clamdscan, now)
+    if not database:
+        return False
+    deadline = time.monotonic() + CLAMAV_SECONDS_PER_BUILD
+    counts = {}
+    folder = tempfile.mkdtemp(prefix="voice-scan-")
+    try:
+        for row in todo:
+            if time.monotonic() >= deadline:
+                break
+            url = row["URL"]
+            path = os.path.join(folder, "voice.nvda-addon")
+            digest, size = hashlib.sha256(), 0
+            try:
+                with urlopen(Request(url, headers={"User-Agent": USER_AGENT}), timeout=120) as response, \
+                        open(path, "wb") as f:
+                    while size <= CLAMAV_MAX_BYTES and (chunk := response.read(1 << 20)):
+                        size += len(chunk)
+                        digest.update(chunk)
+                        f.write(chunk)
+                # Too big for clamd: recorded unscanned, never downloaded again.
+                verdict = (("incomplete", ["larger than clamd can scan"]) if size > CLAMAV_MAX_BYTES
+                           else clamav_scan_file(clamdscan, path))
+            except (OSError, ValueError, http.client.HTTPException) as exc:
+                log(f"ClamAV: could not download {url}: {exc}")
+                cache["clam:" + url] = {"failed": now}
+                counts["failed"] = counts.get("failed", 0) + 1
+                continue
+            finally:
+                if os.path.exists(path):
+                    os.remove(path)
+            if verdict is None:
+                log("ClamAV: clamd failed a scan; the rest wait for a later build")
+                break
+            result, signatures = verdict
+            cache["clam:" + url] = {"checked": now, "result": result, "signatures": signatures,
+                                    "database": database, "sha256": digest.hexdigest(), "size": size}
+            counts[result] = counts.get(result, 0) + 1
+            if result == "infected":
+                log(f"ClamAV: {row.get('addonId')} flagged: {', '.join(signatures)}")
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    log("ClamAV: " + (", ".join(f"{n} {k}" for k, n in sorted(counts.items())) or "nothing scanned")
+        + f" with signatures {database}; {len(todo) - sum(counts.values())} voices left")
+    return bool(counts)
+
+
+def attach_voice_scans(voices, cache, quiet=False):
     """Give voice rows the scanResults their cached verdicts support."""
     scanned = 0
     for row in voices:
@@ -5734,7 +5871,11 @@ def attach_voice_scans(voices, cache):
             row["scanResults"] = scan
             row["vtScanUrl"] = scan["vtScanUrl"]
             scanned += 1
-    log(f"VirusTotal: {scanned}/{len(voices)} voice packs scanned")
+        clam = cache.get("clam:" + (row.get("URL") or "")) or {}
+        if clam.get("result"):
+            row["clamav"] = {key: clam[key] for key in ("result", "signatures", "database", "checked")}
+    if not quiet:
+        log(f"VirusTotal: {scanned}/{len(voices)} voice packs scanned")
 
 
 def virustotal_gate(results, previous, voices=()):

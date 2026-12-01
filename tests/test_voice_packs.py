@@ -1,5 +1,6 @@
 """nvda.ru voice packs: voices.json rows, their VirusTotal scans and the helper tab."""
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -137,6 +138,85 @@ class VoiceScanTests(unittest.TestCase):
                 self.answer({f"files/{'b' * 64}": (200, {"data": {"attributes": {}}})}):
             self.scan(os.path.join(folder, "vt.json"), 1000, [entry])
         self.assertEqual([f"files/{'b' * 64}"], self.calls)
+
+
+CLAM_VERSION = "ClamAV 1.5.5/28198/Mon Nov 30 23:26:42 2026"
+CLAM_NOW = mirror.time.mktime(mirror.time.strptime("Mon Nov 30 23:26:42 2026", "%a %b %d %H:%M:%S %Y")) + 3600
+
+
+class ClamAVFallbackTests(unittest.TestCase):
+    def setUp(self):
+        self.voice = mirror.voice_record(neural())
+        self.scanned = []
+        self.downloads = 0
+        self.stdout, self.code = "", 0
+        for patcher in (mock.patch.object(mirror.time, "sleep"),
+                        mock.patch.object(mirror, "urlopen", side_effect=self.download),
+                        mock.patch("subprocess.run", side_effect=self.clamd)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def download(self, request, timeout):
+        self.downloads += 1
+        return io.BytesIO(b"voice bytes")
+
+    def clamd(self, args, **_kwargs):
+        if args[1] == "--version":
+            return types.SimpleNamespace(stdout=CLAM_VERSION + "\n", returncode=0)
+        self.scanned.append((args[-1], os.path.exists(args[-1])))
+        return types.SimpleNamespace(stdout=self.stdout.replace("PATH", args[-1]), returncode=self.code)
+
+    def test_a_voice_is_downloaded_scanned_marked_clean_and_deleted_once(self):
+        cache = {}
+        self.assertTrue(mirror.clamav_voice_scans([self.voice], cache, CLAM_NOW, clamdscan="clamdscan"))
+        [(path, existed)] = self.scanned
+        self.assertTrue(existed)
+        self.assertFalse(os.path.exists(path))
+        record = cache["clam:" + URL]
+        self.assertEqual(("clean", "28198"), (record["result"], record["database"]))
+        self.assertFalse(mirror.clamav_voice_scans([self.voice], cache, CLAM_NOW, clamdscan="clamdscan"))
+        self.assertEqual(1, self.downloads)
+
+    def test_a_threat_is_infected_and_a_limit_is_only_incomplete(self):
+        self.code = 1
+        for stdout, result in (("PATH: Win.Trojan.Agent-1 FOUND\n", "infected"),
+                               ("PATH: Heuristics.Limits.Exceeded.MaxFileSize FOUND\n", "incomplete")):
+            with self.subTest(result=result):
+                self.stdout, cache = stdout, {}
+                mirror.clamav_voice_scans([self.voice], cache, CLAM_NOW, clamdscan="clamdscan")
+                self.assertEqual(result, cache["clam:" + URL]["result"])
+
+    def test_stale_signatures_scan_nothing(self):
+        self.assertFalse(mirror.clamav_voice_scans(
+            [self.voice], {}, CLAM_NOW + mirror.CLAMAV_MAX_DB_AGE_SECONDS, clamdscan="clamdscan"))
+        self.assertEqual(0, self.downloads)
+
+    def test_clamav_runs_only_once_virustotal_is_spent(self):
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(mirror, "clamav_voice_scans", return_value=False) as clam, \
+                mock.patch.object(mirror, "_vt_request", return_value=(404, None)):
+            cache = os.path.join(folder, "vt.json")
+            mirror.virustotal_scans([], now=CLAM_NOW, cache_path=cache, key="k", voices=[self.voice])
+            clam.assert_not_called()
+            with open(cache, "w", encoding="utf-8") as f:
+                json.dump({"__budget__": {"day": mirror.time.strftime("%Y-%m-%d", mirror.time.gmtime(CLAM_NOW)),
+                                          "used": mirror.VT_DAILY_BUDGET}}, f)
+            mirror.virustotal_scans([], now=CLAM_NOW, cache_path=cache, key="k", voices=[self.voice])
+            clam.assert_called_once()
+
+    def test_clamav_verdicts_list_or_reject_a_voice(self):
+        clean, bad, partial = (dict(mirror.voice_record(dict(neural(), name=name)),
+                                    clamav={"result": result, "signatures": signatures})
+                               for name, result, signatures in (
+                                   (neural()["name"], "clean", []), ("bad", "infected", ["Win.Trojan.X"]),
+                                   ("partial", "incomplete", ["Heuristics.Limits.Exceeded.MaxFileSize"])))
+        with tempfile.TemporaryDirectory() as out:
+            rejected = mirror.write_voice_packs(out, [clean, bad, partial])
+            with open(os.path.join(out, mirror.VOICES_FILE), encoding="utf-8") as f:
+                listed = json.load(f)
+        self.assertEqual([clean["addonId"]], [row["addonId"] for row in listed])
+        self.assertEqual([("bad", "ClamAV: Win.Trojan.X")],
+                         [(row["addonId"], row["reason"]) for row in rejected])
 
 
 def loadVoices():

@@ -348,8 +348,8 @@ in-page filter. The same data is available as JSON at `rejected.json`.
 
 nvda-addons.ru publishes about 1,400 voices and speech models (NeuralVoices,
 RHVoice, Vocalizer, Silero and Vosk) as separate add-ons. They stay out of the
-store list, which they would bury, and the mirror never downloads them:
-hashing them would pull about 100 GB from nvda.ru. Each build writes them,
+store list, which they would bury, and the mirror does not hash them:
+that would pull about 100 GB from nvda.ru every recheck. Each build writes them,
 with English names, to [`voices.html`](https://nvda.serrebiradio.com/voices.html)
 and `voices.json`, linking to nvda.ru's own files.
 
@@ -363,6 +363,11 @@ VirusTotal scans voices with the calls left over once no add-on file is
 waiting, and a voice that 3 or more engines call malicious leaves the list.
 VirusTotal's record for the download URL names the SHA-256 of the file it
 fetched, so a voice is scanned without the mirror downloading it.
+
+When VirusTotal's daily quota is spent, ClamAV takes over: each voice
+VirusTotal has not scanned is downloaded once, scanned with every ClamAV
+detection on and current signatures, and deleted. A clean voice is listed
+until VirusTotal's own verdict arrives; a flagged one leaves the list.
 
 ## Version history
 
