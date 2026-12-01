@@ -5452,6 +5452,10 @@ VT_RESUBMIT_SECONDS = 7 * 24 * 60 * 60
 #: weekly, not every half hour; otherwise ~1,600 stuck files kept the queue
 #: from ever emptying, and voice packs never had a turn (2026-12-01).
 VT_STUCK_SECONDS = 2 * 24 * 60 * 60
+#: A file VirusTotal could not fetch as published (its URL record names other
+#: bytes, or none) is asked about monthly. Sampled 2026-12-01: nvda.ru served
+#: VirusTotal a 3 KB page, or nothing, for some files.
+VT_UNREACHABLE_SECONDS = 30 * 24 * 60 * 60
 #: One engine alone flags Python bundles often enough to be noise.
 VT_MALICIOUS_BLOCK = 3
 #: Scanned after the rest: the store scans its own, a pin is bytes this
@@ -5476,6 +5480,8 @@ def _vt_request(path, key, data=None):
 
 def _vt_pending_wait(record, now):
     """How long to wait before asking again about a file still unscanned."""
+    if record.get("unreachable"):
+        return VT_UNREACHABLE_SECONDS
     submitted = record.get("submitted")
     if isinstance(submitted, (int, float)) and now - submitted >= VT_STUCK_SECONDS:
         return VT_RESUBMIT_SECONDS
@@ -5570,6 +5576,7 @@ def virustotal_scans(entries, now=None, cache_path=None, key=None, priority=(), 
                 record["checked"] = now
                 if _vt_engine_count(stats):
                     record["stats"] = stats
+                    record.pop("unreachable", None)
                 else:
                     # Known but still queued: ask again after the short wait.
                     record.pop("stats", None)
@@ -5590,6 +5597,23 @@ def virustotal_scans(entries, now=None, cache_path=None, key=None, priority=(), 
             else:
                 log(f"VirusTotal answered HTTP {status} for {e.get('name')}; retried later")
                 continue
+            url = e.get("download_url") or ""
+            if (not record.get("stats") and "url_checked" not in record
+                    and url.startswith("https://")
+                    and now - record.get("submitted", now) >= VT_STUCK_SECONDS
+                    and calls < VT_CALLS_PER_BUILD and budget["used"] < VT_DAILY_BUDGET):
+                # Still unscanned days after submission: did VirusTotal fetch
+                # these bytes at all? Asked once per file.
+                time.sleep(VT_CALL_SPACING_SECONDS)
+                status, body = _vt_request(f"urls/{_vt_url_id(url)}", key)
+                calls += 1
+                budget["used"] += 1
+                if status in (200, 404):
+                    record["url_checked"] = now
+                    fetched = ((body or {}).get("data", {}).get("attributes", {})
+                               .get("last_http_response_content_sha256"))
+                    if fetched != sha:
+                        record["unreachable"] = now
             cache[sha] = record
         else:
             # Every due add-on file was asked about: voices may have the rest.

@@ -131,7 +131,11 @@ the file. Publish first, remove if flagged (owner, 2026-11-10): every file
 goes out at once and `virustotal_gate()` drops it in the first build with a
 flagging verdict; files new to the site are asked about first. Never invent
 scan data for an unscanned file, and never treat VirusTotal's all-zero
-"still queued" answer as a scan. A brief hold-until-scanned design was
+"still queued" answer as a scan. A submission still unscanned after
+`VT_STUCK_SECONDS` is re-asked weekly; one `urls/{id}` lookup then checks what
+VirusTotal fetched, and only a file it fetched as other bytes (or not at all)
+waits `VT_UNREACHABLE_SECONDS`. Most "pending" files were scanned long ago and
+just never re-asked (sampled 2026-12-01), so never back off without that proof. A brief hold-until-scanned design was
 tried and reverted the same day.
 
 bestmidi's `download_size_bytes` (`catalog_size`) differing from the cached

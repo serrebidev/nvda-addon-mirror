@@ -111,6 +111,26 @@ class VoiceScanTests(unittest.TestCase):
         self.assertEqual(mirror.VT_PENDING_RECHECK_SECONDS, mirror._vt_pending_wait(fresh, now))
         self.assertEqual(mirror.VT_RESUBMIT_SECONDS, mirror._vt_pending_wait(stuck, now))
 
+    def test_a_stuck_file_virustotal_fetched_differently_is_asked_monthly(self):
+        now = 10**9
+        url = "https://nvda.ru/uploads/addons/x.nvda-addon"
+        queued = {"data": {"attributes": {"last_analysis_stats": {}}}}
+        for fetched, monthly in (("c" * 64, True), ("b" * 64, False)):
+            self.calls.clear()
+            with self.subTest(fetched=fetched), tempfile.TemporaryDirectory() as folder:
+                cache = os.path.join(folder, "vt.json")
+                with open(cache, "w", encoding="utf-8") as f:
+                    json.dump({"b" * 64: {"checked": 0, "submitted": now - mirror.VT_STUCK_SECONDS}}, f)
+                record = {"data": {"attributes": {"last_http_response_content_sha256": fetched}}}
+                with self.answer({f"files/{'b' * 64}": (200, queued),
+                                  f"urls/{mirror._vt_url_id(url)}": (200, record)}):
+                    mirror.virustotal_scans([{"name": "x", "sha256": "b" * 64, "download_url": url}],
+                                            now=now, cache_path=cache, key="k")
+                with open(cache, encoding="utf-8") as f:
+                    saved = json.load(f)["b" * 64]
+                self.assertEqual(monthly, mirror._vt_pending_wait(saved, now) == mirror.VT_UNREACHABLE_SECONDS)
+                self.assertEqual(2, len(self.calls))
+
     def test_voices_wait_while_any_add_on_file_is_due(self):
         entry = {"name": "addon", "sha256": "b" * 64, "download_url": "https://h/a.nvda-addon"}
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(mirror, "VT_CALLS_PER_BUILD", 1), \
