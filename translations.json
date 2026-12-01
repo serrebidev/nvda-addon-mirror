@@ -5547,7 +5547,7 @@
       "description": "The OmniCursor add-on is a Universal Cursor, touch navigation (headings/tables/buttons/checkboxes), custom and AI labels, multi-OCR and image recognition (Copilot/Gemini/Ollama)."
     },
     "aleAI": {
-      "description": "Chat with DeepSeek, read the control tree, view the screen, and move focus. Press NVDA+Ctrl+空格 to open the settings."
+      "description": "Chat with DeepSeek, read the control tree, view the screen, and move focus. Press NVDA+Ctrl+Space to open the settings."
     }
   }
 }
