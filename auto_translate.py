@@ -221,6 +221,11 @@ def build_overlay(addons, cache):
     """
     overlay = {}
     seen = set()
+    # The overlay is per ID across channels: one real name on any row (the
+    # author's "Easy navigation") keeps every row's name as published.
+    real_names = {entry.get("addonId") for entry in addons
+                  if (entry.get("displayName") or "").casefold()
+                  != (entry.get("addonId") or "").casefold()}
     for entry in addons:
         addon_id = entry.get("addonId")
         if not addon_id or addon_id in seen:
@@ -237,7 +242,8 @@ def build_overlay(addons, cache):
                 # The store's field is displayName; the overlay's is summary.
                 fields["summary" if field == "displayName" else field] = english
         # Whichever English name wins, a bare joined-up ID gets word breaks.
-        spaced = readable_name(fields.get("summary") or entry.get("displayName"), addon_id)
+        spaced = "" if addon_id in real_names and "summary" not in fields else readable_name(
+            fields.get("summary") or entry.get("displayName"), addon_id)
         if spaced:
             fields["summary"] = spaced
         if fields:

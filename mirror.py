@@ -692,11 +692,15 @@ def parse_ru_modified(value):
     return int(dt.timestamp() * 1000)
 
 
+#: Control characters a catalog can leave in text; NVDA would speak them.
+_CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]")
+
+
 def clean_text(text):
-    """Strip docstring quote wrappers and whitespace some catalogs leave."""
+    """Strip docstring quote wrappers, control characters and whitespace."""
     if not text:
         return ""
-    t = text.strip()
+    t = _CONTROL_CHARS_RE.sub("", text).strip()
     if t.startswith('"""'):
         t = t[3:].lstrip()
     if t.endswith('"""'):
@@ -5295,7 +5299,9 @@ def _spaced_id_wins(addon_id, human, auto):
     one long word. Any other hand-written summary still always wins.
     """
     own, spaced = human.get("summary"), auto.get("summary")
-    if not (isinstance(own, str) and isinstance(spaced, str) and own == addon_id):
+    # NVDA's IDs ignore case; "AddonUpdater" is the ID of addonUpdater.
+    if not (isinstance(own, str) and isinstance(spaced, str)
+            and own.casefold() == addon_id.casefold()):
         return False
     return (spaced != own and
             re.sub(r"[\s_]", "", spaced).casefold() == re.sub(r"[\s_]", "", own).casefold())
@@ -5457,10 +5463,11 @@ def transform(entry, sha256):
 
     author = entry.get("author") or "Unknown"
     license_name = entry.get("license") or "Unknown"
-    license_url = entry.get("license_url") or ""
-    homepage = entry.get("homepage") or ""
+    # A catalog once sent "https://\x13\x13www..."; control characters break links.
+    license_url = _CONTROL_CHARS_RE.sub("", entry.get("license_url") or "")
+    homepage = _CONTROL_CHARS_RE.sub("", entry.get("homepage") or "")
     download_url = entry.get("download_url") or ""
-    source_url = entry.get("source_url") or homepage or download_url
+    source_url = _CONTROL_CHARS_RE.sub("", entry.get("source_url") or "") or homepage or download_url
 
     obj = {
         "addonId": name,

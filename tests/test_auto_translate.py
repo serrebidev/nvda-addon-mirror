@@ -144,6 +144,19 @@ class ReadableNameTests(unittest.TestCase):
         # A real name, even a joined one, is the author's choice.
         self.assertEqual("", auto_translate.readable_name("ClockPro", "clockPlus"))
 
+    def test_a_real_name_on_any_channel_keeps_every_name(self):
+        rows = [dict(addon("easyNavigation", "easyNavigation"), channel="dev"),
+                dict(addon("easyNavigation", "Easy navigation"), channel="stable")]
+        self.assertEqual({}, auto_translate.build_overlay(rows, {}))
+
+    def test_a_capitalised_hand_written_id_also_yields(self):
+        self.assertTrue(mirror._spaced_id_wins(
+            "addonUpdater", {"summary": "AddonUpdater"}, {"summary": "Addon Updater"}))
+
+    def test_control_characters_never_reach_the_catalog(self):
+        self.assertEqual("Thunderbird+G5", mirror.clean_text("Thunderbird+G5\x03"))
+        self.assertEqual("a\nb", mirror.clean_text("a\nb"))
+
     def test_a_cached_answer_that_is_the_bare_id_is_spaced_too(self):
         original = "АбсолютТранслейт"
         cache = {auto_translate._cache_key("displayName", original): "AbsoluteTranslate"}
