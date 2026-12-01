@@ -342,9 +342,10 @@ FORGEJO_CACHE_SECTION = "__forgejo__"
 # getresponse() ("Remote end closed connection without response"), which is
 # not an HTTPError. Every retry loop below reads only, so retrying these is
 # safe, and a failure that outlives the backoff still stops publication.
+# Socket faults outside ConnectionError (macOS "[Errno 49] Can't assign
+# requested address", ENETUNREACH) escape as a bare OSError, so take them all.
 GITHUB_TRANSIENT_ERRORS = (
-    ConnectionError,
-    TimeoutError,
+    OSError,
     http.client.HTTPException,
     URLError,
 )

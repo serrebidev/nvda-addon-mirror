@@ -1479,6 +1479,11 @@ class GitHubOwnerTests(unittest.TestCase):
         self.assertEqual({"source": "github_owner"}, written["old-entry"])
         self.assertIn("__forgejo__", written)
 
+    def test_a_bare_socket_error_is_an_outage_not_a_rejection(self):
+        # macOS raised this mid-discovery and blocked every GitHub author.
+        self.assertTrue(mirror._github_outage(
+            OSError(49, "Can't assign requested address")))
+
     def test_rate_limited_repository_reuses_verified_release_state(self):
         cached_candidates = [{
             "repo": "example/published",
