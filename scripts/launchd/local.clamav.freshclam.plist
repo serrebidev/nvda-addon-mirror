@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>local.clamav.freshclam</string>
+  <!-- ClamAV signature updates for the voice download worker, checked hourly
+       (Checks 24 in /opt/homebrew/etc/clamav/freshclam.conf). -->
+  <key>ProgramArguments</key>
+  <array>
+    <string>/opt/homebrew/opt/clamav/bin/freshclam</string>
+    <string>--daemon</string>
+    <string>--foreground</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>StandardErrorPath</key>
+  <string>/opt/homebrew/var/log/freshclam.err</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <!-- Apple's libcurl defaults to LibreSSL, and freshclam's macOS SSL_CTX
+         hook then calls OpenSSL 4 on a LibreSSL handle: "ERROR: NULL X509
+         store". SecureTransport refuses that hook, so freshclam skips it and
+         macOS verifies TLS. -->
+    <key>CURL_SSL_BACKEND</key>
+    <string>securetransport</string>
+  </dict>
+</dict>
+</plist>

@@ -231,11 +231,14 @@ Mac setup: Homebrew `clamav`, `/opt/homebrew/etc/clamav/clamd.conf` (every
 detection on, limits at maximum, MaxThreads 4), `brew services` runs clamd,
 and `~/Library/LaunchAgents/local.clamav.freshclam.plist` checks hourly.
 Signatures older than `CLAMAV_MAX_DB_AGE_SECONDS` scan nothing. freshclam's
-`ERROR: NULL X509 store` is cosmetic: Homebrew's libfreshclam links Apple's
-`/usr/lib/libcurl` (not OpenSSL) but registers an OpenSSL 4 SSL_CTX hook,
-which finds no store (homebrew-core #322048). curl still verifies TLS and
-databases pass their signature test. Do not build ClamAV from source to hide
-it; that loses bottle updates.
+`ERROR: NULL X509 store` came from Homebrew's libfreshclam linking Apple's
+`/usr/lib/libcurl`, whose default backend is LibreSSL: freshclam's macOS
+SSL_CTX hook then called OpenSSL 4 on a LibreSSL handle. The daemon's plist
+(`scripts/launchd/local.clamav.freshclam.plist`, copied to
+`~/Library/LaunchAgents/`) sets `CURL_SSL_BACKEND=securetransport`, which
+refuses that hook, so freshclam skips it and macOS verifies TLS. Run any
+manual `freshclam` with that variable too, and never while the daemon runs
+(it holds the log lock); test in a temporary `DatabaseDirectory` instead.
 
 ## Version history files are their own cache
 
