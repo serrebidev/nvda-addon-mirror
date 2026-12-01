@@ -2320,6 +2320,7 @@ def _github_json_conditional(url, etag=None, timeout=120):
                 return data, response.headers.get("ETag"), False
         except HTTPError as exc:
             if exc.code == 304:
+                exc.close()
                 return None, etag, True
             if exc.code not in (403, 429) and not 500 <= exc.code < 600:
                 raise
@@ -4335,6 +4336,7 @@ def _forgejo_json_conditional(url, etag=None, timeout=120):
                 return data, response.headers.get("ETag"), False
         except HTTPError as exc:
             if exc.code == 304:
+                exc.close()
                 return None, etag, True
             if exc.code not in (403, 429) and not 500 <= exc.code < 600:
                 raise
