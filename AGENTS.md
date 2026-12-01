@@ -212,14 +212,20 @@ verdict is never written as `scanResults`: NVDA shows that field as
 VirusTotal's.
 
 Listed voices go to `voices.json`/`voices.html`, and `voice_catalog_rows()`
-adds each downloaded one to the Store catalog with its real SHA-256 and its
-manifest's name, version and API versions, so NVDA installs and updates it
-like any add-on. A voice never takes an add-on's ID. The helper hides catalog
-rows whose storeSource is `VOICE_SOURCE_LABEL` from Available and
-Incompatible and lists them on the Voice packs tab; Installed and Updatable
-keep them. `voices.json` rows keep `sha256: ""` for helpers before 1.19.0,
-whose tab skips NVDA's checksum only for those links. NVDA without the helper
-lists catalog voices under Available add-ons.
+makes each downloaded one a store row with its real SHA-256 and its
+manifest's name, version and API versions. Those rows are NOT in the main
+catalog: `write_voice_catalogs()` puts them in `voices/{apiVersion}.json`
+for every published API version (one set for all languages), so NVDA
+without the helper never lists them. The helper (1.19.1+) wraps NVDA's
+`_DataManager._getLatestAddonsDataForVersion` and appends that file to every
+catalog NVDA fetches from the mirror, so NVDA caches, installs and
+update-checks voices like any add-on; `cacheHash` covers the voice rows.
+Publish a voices file for every version the catalog has: a missing one is a
+404 per helper fetch, and fail2ban bans after five. A voice never takes an
+add-on's ID. The helper hides rows whose storeSource is `VOICE_SOURCE_LABEL`
+from Available and Incompatible and lists them on the Voice packs tab;
+Installed and Updatable keep them. `voices.json` rows keep `sha256: ""` for
+older helpers, whose tab skips NVDA's checksum only for those links.
 
 Mac setup: Homebrew `clamav`, `/opt/homebrew/etc/clamav/clamd.conf` (every
 detection on, limits at maximum, MaxThreads 4), `brew services` runs clamd,

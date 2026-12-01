@@ -352,6 +352,16 @@ class HelperVoiceTests(unittest.TestCase):
                                         packs.rows(store, lists, status, channels, catalogRows)])
         self.assertEqual([True, False], [packs.isCatalogVoice(m) for m in (voice, addon)])
 
+    def test_voice_rows_are_merged_into_nvdas_catalog_once(self):
+        voice = {"addonId": "NeuralVoices-voice-Aria", "channel": "stable", "storeSource": mirror.VOICE_SOURCE_LABEL}
+        addon = {"addonId": "clock", "channel": "stable", "storeSource": "GitHub release"}
+        catalog = json.dumps([addon]).encode()
+        voices = json.dumps([voice, dict(addon, addonId="CLOCK"), dict(voice, storeSource="other")]).encode()
+        merged = json.loads(self.module.mergeVoiceCatalog(catalog, voices))
+        self.assertEqual([addon, voice], merged)
+        self.assertIs(catalog, self.module.mergeVoiceCatalog(catalog, b"{}"))
+        self.assertIs(catalog, self.module.mergeVoiceCatalog(catalog, json.dumps([dict(addon)]).encode()))
+
     def test_the_helper_names_the_mirrors_voice_source(self):
         self.assertEqual(mirror.VOICE_SOURCE_LABEL, self.module.VOICE_SOURCE)
         plugin = (VOICES_PATH.parent / "addonStoreMirror.py").read_text(encoding="utf-8")

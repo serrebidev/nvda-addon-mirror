@@ -358,11 +358,13 @@ on, current signatures), and deletes it. A voice is listed once ClamAV or
 VirusTotal has scanned it clean, and removed when either one flags it.
 VirusTotal's result is added when it arrives.
 
-A downloaded voice also joins the Store catalog with its real SHA-256, so
-NVDA installs and updates it like any add-on: an installed voice shows under
-Updatable add-ons and in NVDA's update notifications. The helper lists
-catalog voices only on its **Voice packs** tab, never under Available or
-Incompatible add-ons. The tab is an ordinary add-on list: the same details
+A downloaded voice also becomes a store row with its real SHA-256, published
+in `voices/{apiVersion}.json` rather than the main catalog, so NVDA without
+the helper never lists voices. The helper adds those rows to the catalog
+NVDA fetches, so NVDA installs and updates voices like any add-on: an
+installed voice shows under Updatable add-ons and in NVDA's update
+notifications. The helper lists voices only on its **Voice packs** tab,
+never under Available or Incompatible add-ons. The tab is an ordinary add-on list: the same details
 pane, search, filters and **Install** action as Available add-ons. Voices
 not downloaded yet come from `voices.json`, which has no SHA-256, so the
 helper skips NVDA's checksum only for those links.
