@@ -236,10 +236,10 @@ def build_overlay(addons, cache):
             if english and english != text:
                 # The store's field is displayName; the overlay's is summary.
                 fields["summary" if field == "displayName" else field] = english
-        if "summary" not in fields:
-            spaced = readable_name(entry.get("displayName"), addon_id)
-            if spaced:
-                fields["summary"] = spaced
+        # Whichever English name wins, a bare joined-up ID gets word breaks.
+        spaced = readable_name(fields.get("summary") or entry.get("displayName"), addon_id)
+        if spaced:
+            fields["summary"] = spaced
         if fields:
             overlay[addon_id] = fields
     return overlay

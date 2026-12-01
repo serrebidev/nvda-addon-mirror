@@ -144,6 +144,29 @@ class ReadableNameTests(unittest.TestCase):
         # A real name, even a joined one, is the author's choice.
         self.assertEqual("", auto_translate.readable_name("ClockPro", "clockPlus"))
 
+    def test_a_cached_answer_that_is_the_bare_id_is_spaced_too(self):
+        original = "АбсолютТранслейт"
+        cache = {auto_translate._cache_key("displayName", original): "AbsoluteTranslate"}
+        self.assertEqual({"AbsoluteTranslate": {"summary": "Absolute Translate"}},
+                         auto_translate.build_overlay([addon("AbsoluteTranslate", original)], cache))
+
+    def test_a_hand_written_bare_id_yields_to_its_spaced_form(self):
+        with tempfile.TemporaryDirectory() as directory:
+            human = os.path.join(directory, "translations.json")
+            auto = os.path.join(directory, "autoTranslations.json")
+            with open(human, "w", encoding="utf-8") as f:
+                json.dump({"AbsoluteTranslate": {"summary": "AbsoluteTranslate", "description": "Mine."},
+                           "Clock": {"summary": "Clock Pro"}}, f)
+            with open(auto, "w", encoding="utf-8") as f:
+                json.dump({"translations": {"AbsoluteTranslate": {"summary": "Absolute Translate"},
+                                            "Clock": {"summary": "C Lock"}}}, f)
+            merged = mirror.load_translations(human, auto)
+            self.assertEqual({"summary": "Absolute Translate", "description": "Mine."},
+                             merged["AbsoluteTranslate"])
+            self.assertEqual("Clock Pro", merged["Clock"]["summary"])
+            # Recorded as overlay-only, so the next build sees the original.
+            self.assertEqual({"summary"}, mirror.auto_only_fields(human, auto)["AbsoluteTranslate"])
+
     def test_the_spaced_name_survives_the_next_build(self):
         overlay = auto_translate.build_overlay([addon("2FAGenerator", "2FAGenerator")], {})
         self.assertEqual({"2FAGenerator": {"summary": "2FA Generator"}}, overlay)

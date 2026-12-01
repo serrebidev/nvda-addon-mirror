@@ -283,7 +283,10 @@ lines, and it has happened twice.
 
 `translations.json` is hand-written and always wins over the generated
 `autoTranslations.json`, merged per field. Never overwrite a human correction
-with a model's answer.
+with a model's answer. One exception (`_spaced_id_wins()`, owner
+2026-12-01): a hand-written summary that is exactly the add-on ID yields to the
+generated one when that is only the ID with word breaks; translating
+descriptions, the maintainer copied 253 names as bare IDs.
 
 ## Add-on Store keyboard navigation
 

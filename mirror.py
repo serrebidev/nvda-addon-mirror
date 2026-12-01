@@ -5279,10 +5279,26 @@ def auto_only_fields(path=TRANSLATIONS_PATH, auto_path=AUTO_TRANSLATIONS_PATH):
         own = human.get(addon_id)
         own = own if isinstance(own, dict) else {}
         auto = {field for field in ("summary", "description")
-                if fields.get(field) and not own.get(field)}
+                if fields.get(field) and (not own.get(field) or (
+                    field == "summary" and _spaced_id_wins(addon_id, own, fields)))}
         if auto:
             result[addon_id] = auto
     return result
+
+
+def _spaced_id_wins(addon_id, human, auto):
+    """True when a hand-written summary is only the add-on ID and the generated
+    one is that ID with word breaks ("AbsoluteTranslate" -> "Absolute Translate").
+
+    Translating 253 descriptions, the maintainer copied each name as its ID;
+    that is not a name correction, and a screen reader speaks the joined ID as
+    one long word. Any other hand-written summary still always wins.
+    """
+    own, spaced = human.get("summary"), auto.get("summary")
+    if not (isinstance(own, str) and isinstance(spaced, str) and own == addon_id):
+        return False
+    return (spaced != own and
+            re.sub(r"[\s_]", "", spaced).casefold() == re.sub(r"[\s_]", "", own).casefold())
 
 
 def load_translations(path=TRANSLATIONS_PATH, auto_path=AUTO_TRANSLATIONS_PATH):
@@ -5299,7 +5315,11 @@ def load_translations(path=TRANSLATIONS_PATH, auto_path=AUTO_TRANSLATIONS_PATH):
             merged[addon_id] = dict(fields)
     for addon_id, fields in read(path).items():
         if isinstance(fields, dict):
-            merged.setdefault(addon_id, {}).update(fields)
+            auto = merged.setdefault(addon_id, {})
+            keep = auto.get("summary") if _spaced_id_wins(addon_id, fields, auto) else None
+            auto.update(fields)
+            if keep:
+                auto["summary"] = keep
         else:
             merged[addon_id] = fields
     return merged
