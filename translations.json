@@ -5541,6 +5541,10 @@
     },
     "zaraaxess": {
       "description": "Turbocharges ZaraRadio with agile shortcuts for the information that really matters and calibrates the interface focus to ensure total control of the operation, no frills."
+    },
+    "omniCursor": {
+      "summary": "OmniCursor, AKA Универсальный курсор",
+      "description": "The OmniCursor add-on is a Universal Cursor, touch navigation (headings/tables/buttons/checkboxes), custom and AI labels, multi-OCR and image recognition (Copilot/Gemini/Ollama)."
     }
   }
 }
