@@ -5444,7 +5444,9 @@ VT_CACHE_PATH = os.path.join(PINNED_BUNDLE_CACHE_PATH, "virusTotal.json")
 VT_CALLS_PER_BUILD = int(os.environ.get("MIRROR_VT_CALLS_PER_BUILD") or 10)
 VT_DAILY_BUDGET = 450
 VT_CALL_SPACING_SECONDS = 15
-VT_REFRESH_SECONDS = 7 * 24 * 60 * 60
+#: A scanned file is never asked about again (owner, 2026-12-01): weekly
+#: re-checks of ~1,150 files took ~160 calls a day and starved voice packs.
+#: Same bytes keep their verdict; a replaced file is a new SHA-256.
 #: After a URL submission VirusTotal fetches and scans the file itself.
 VT_PENDING_RECHECK_SECONDS = 30 * 60
 VT_RESUBMIT_SECONDS = 7 * 24 * 60 * 60
@@ -5514,7 +5516,7 @@ def virustotal_scans(entries, now=None, cache_path=None, key=None, priority=(), 
     looked up by its SHA-256 (no bytes leave here). One VirusTotal has never
     seen is submitted by its download URL, so VirusTotal fetches it once
     itself -- never a re-download by this mirror -- and a later build reads
-    the verdict. Answers are cached per SHA-256 and refreshed weekly, inside
+    the verdict. Answers are cached per SHA-256 and never re-asked, inside
     the free API's per-minute and daily limits. Without VT_API_KEY nothing is
     asked and cached answers still apply.
 
@@ -5543,7 +5545,7 @@ def virustotal_scans(entries, now=None, cache_path=None, key=None, priority=(), 
         if not isinstance(record, dict):
             return True
         if record.get("stats"):
-            return now - record.get("checked", 0) >= VT_REFRESH_SECONDS
+            return False
         return now - record.get("checked", 0) >= _vt_pending_wait(record, now)
 
     calls = 0
@@ -5684,8 +5686,7 @@ def voice_scans(voices, cache, budget, key, now, calls):
         record = dict(cache.get("url:" + url) or {})
         sha = record.get("sha256")
         verdict = cache.get(sha) if sha else None
-        if sha and not (isinstance(verdict, dict) and verdict.get("stats")
-                        and now - verdict.get("checked", 0) < VT_REFRESH_SECONDS):
+        if sha and not (isinstance(verdict, dict) and verdict.get("stats")):
             if isinstance(verdict, dict) and not verdict.get("stats") \
                     and now - verdict.get("checked", 0) < VT_PENDING_RECHECK_SECONDS:
                 continue

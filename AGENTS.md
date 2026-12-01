@@ -124,8 +124,9 @@ store or RU copy for 76 add-ons.
 official store ships. It looks up the SHA-256; a file VirusTotal has never
 seen is submitted by its download URL, so VirusTotal fetches it once itself
 (verified: its URL object records our SHA-256). Never upload bytes and never
-re-download for a scan. Answers live in `.bundlecache/virusTotal.json`,
-refresh weekly, and stay inside the free key's limits (`VT_CALLS_PER_BUILD`,
+re-download for a scan. Answers live in `.bundlecache/virusTotal.json`.
+A scanned file is never asked about again (owner, 2026-12-01): weekly
+re-checks starved voice packs. Calls stay inside the free key's limits (`VT_CALLS_PER_BUILD`,
 `VT_DAILY_BUDGET`). `VT_MALICIOUS_BLOCK` or more "malicious" verdicts reject
 the file. Publish first, remove if flagged (owner, 2026-11-10): every file
 goes out at once and `virustotal_gate()` drops it in the first build with a

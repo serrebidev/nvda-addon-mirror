@@ -58,6 +58,16 @@ class VirusTotalTests(unittest.TestCase):
         self.assertEqual(["files/" + "a" * 64], self.calls)
         self.assertEqual(STATS, e["scan_results"]["virusTotal"][0]["last_analysis_stats"])
 
+    def test_a_scanned_file_is_never_asked_about_again(self):
+        self.answers["files/" + "a" * 64] = (
+            200, {"data": {"attributes": {"last_analysis_stats": STATS}}})
+        self.scan([entry("bestmidi", "1.0")])
+        self.calls.clear()
+        e = entry("bestmidi", "1.0")
+        self.scan([e], now=1000.0 + 365 * 24 * 60 * 60)
+        self.assertEqual([], self.calls)
+        self.assertIn("scan_results", e)
+
     def test_an_unknown_file_is_submitted_by_url_then_rechecked_later(self):
         e = entry("bestmidi", "1.0")
         self.answers["urls"] = (200, {})
