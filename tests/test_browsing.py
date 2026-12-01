@@ -55,6 +55,7 @@ class BrowsingTests(unittest.TestCase):
         wx.CheckBox = CheckBox
         wx.EVT_CHECKBOX = object()
         wx.ALIGN_CENTER_VERTICAL = 2
+        wx.TOP = 4
         handler = types.ModuleType("addonHandler")
         handler.initTranslation = lambda: None
         config = types.ModuleType("config")
@@ -464,9 +465,15 @@ class BrowsingTests(unittest.TestCase):
             for name in ("columnFilterCtrl", "channelFilterCtrl",
                          "includeIncompatibleCtrl", "enabledFilterCtrl"):
                 setattr(dialog, name, mock.Mock())
-            filters = dialog.includeIncompatibleCtrl.GetContainingSizer.return_value
-            filters.GetChildren.return_value = [
-                types.SimpleNamespace(GetWindow=lambda: dialog.includeIncompatibleCtrl)]
+            line = dialog.includeIncompatibleCtrl.GetContainingSizer.return_value
+            filters = mock.Mock()
+            filters.GetChildren.return_value = [types.SimpleNamespace(GetSizer=lambda: line)]
+            root = mock.Mock()
+            root.GetChildren.return_value = [
+                types.SimpleNamespace(GetSizer=lambda: None),
+                types.SimpleNamespace(GetSizer=lambda: filters),
+            ]
+            dialog.GetSizer = lambda: root
             closeButton = mock.Mock()
             dialog.FindWindowById = mock.Mock(return_value=closeButton)
             dialog.Layout = mock.Mock()
@@ -477,9 +484,12 @@ class BrowsingTests(unittest.TestCase):
             source, web = [call.args[0] for call in footer.Add.call_args_list]
             exclude = dialog._serrebiExcludeUnknownCtrl
             self.assertEqual("E&xclude add-ons with unknown sort value", exclude.label)
+            # Its own row under the filter line, never inside it: a wider line
+            # squeezes the details pane beside the list.
             self.assertIs(exclude, filters.Insert.call_args.args[1])
             self.assertEqual(1, filters.Insert.call_args.args[0])
-            self.assertIs(dialog.includeIncompatibleCtrl, exclude.after)
+            line.Insert.assert_not_called()
+            self.assertIs(dialog.enabledFilterCtrl, exclude.after)
             self.assertEqual("Filter so&urces and downloads...", source.label)
             self.assertEqual("View store on &web", web.label)
             settings = mock.Mock()
@@ -491,7 +501,7 @@ class BrowsingTests(unittest.TestCase):
                 dialog.addonListTabs, dialog.searchFilterCtrl, dialog._serrebiSearchScopeCtrl,
                 dialog.addonListView, details.descriptionTextCtrl, details.actionsButton,
                 details.otherDetailsTextCtrl, dialog.columnFilterCtrl, dialog.channelFilterCtrl,
-                dialog.includeIncompatibleCtrl, exclude, dialog.enabledFilterCtrl, external,
+                dialog.includeIncompatibleCtrl, dialog.enabledFilterCtrl, exclude, external,
                 source, web, settings, closeButton,
             ]
             focus = dialog.addonListTabs

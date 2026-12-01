@@ -148,6 +148,19 @@ def _sortValueUnknown(vm: Any, item: Any) -> bool:
 	return _unknownSortText(vm._getAddonFieldText(item, vm._sortByModelField))
 
 
+def _parentSizer(sizer: Any, target: Any):
+	"""(sizer, index) holding ``target`` as a child sizer, searched depth first."""
+	for index, item in enumerate(sizer.GetChildren()):
+		child = item.GetSizer()
+		if child is target:
+			return sizer, index
+		if child is not None:
+			found = _parentSizer(child, target)
+			if found is not None:
+				return found
+	return None
+
+
 def _sortFields(vm: Any) -> list:
 	return list(getattr(vm, "sortableFields", vm.presentedFields))
 
@@ -211,8 +224,8 @@ def _tabThroughStore(dialog, event):
 		dialog.columnFilterCtrl,
 		dialog.channelFilterCtrl,
 		dialog.includeIncompatibleCtrl,
-		getattr(dialog, "_serrebiExcludeUnknownCtrl", None),
 		dialog.enabledFilterCtrl,
+		getattr(dialog, "_serrebiExcludeUnknownCtrl", None),
 	]
 	footer = dialog.externalInstallButton.GetContainingSizer()
 	stops.extend(item.GetWindow() for item in footer.GetChildren())
@@ -646,19 +659,23 @@ def enable(plugin: Any, settingsPanel: Any) -> None:
 
 	def addExcludeUnknown(dialog):
 		incompatible = getattr(dialog, "includeIncompatibleCtrl", None)
-		sizer = incompatible.GetContainingSizer() if incompatible is not None else None
-		if sizer is None:
+		line = incompatible.GetContainingSizer() if incompatible is not None else None
+		root = dialog.GetSizer() if line is not None else None
+		# The filter line sits in the list half of a side-by-side split. Widening
+		# it squeezed the details half until descriptions wrapped every letter,
+		# so the checkbox takes its own row under that line.
+		found = _parentSizer(root, line) if root is not None else None
+		if found is None:
 			return
+		column, index = found
 		# Translators: Store checkbox. Hides add-ons whose catalog has no value for
 		# the current sort, such as no download count when sorting by downloads.
 		box = wx.CheckBox(incompatible.GetParent(), label=_("E&xclude add-ons with unknown sort value"))
 		box.SetValue(getattr(dialog._storeVM.listVM, "_serrebiExcludeUnknown", False))
-		windows = [item.GetWindow() for item in sizer.GetChildren()]
-		if incompatible in windows:
-			sizer.Insert(windows.index(incompatible) + 1, box, flag=wx.ALIGN_CENTER_VERTICAL | wx.LEFT, border=10)
-		else:
-			sizer.Add(box, flag=wx.ALIGN_CENTER_VERTICAL | wx.LEFT, border=10)
-		box.MoveAfterInTabOrder(incompatible)
+		column.Insert(index + 1, box, flag=wx.TOP, border=5)
+		# NVDA shows either Include incompatible or Enabled/disabled; both
+		# come before this row.
+		box.MoveAfterInTabOrder(getattr(dialog, "enabledFilterCtrl", None) or incompatible)
 		dialog._serrebiExcludeUnknownCtrl = box
 		dialogRef = weakref.ref(dialog)
 		def toggle(evt):

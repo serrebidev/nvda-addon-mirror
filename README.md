@@ -145,7 +145,7 @@ https://nvda.serrebiradio.com
 Three ways to do this:
 
 1. **Install the helper add-on** — latest build:
-   [Download addonStoreMirror 1.16.1](https://git.serrebiradio.com/serrebi/nvda-addon-mirror/releases/download/v1.16.1/addonStoreMirror-1.16.1.nvda-addon).
+   [Download addonStoreMirror 1.16.2](https://git.serrebiradio.com/serrebi/nvda-addon-mirror/releases/download/v1.16.2/addonStoreMirror-1.16.2.nvda-addon).
    It sets `[addonStore] baseServerURL` to the mirror on startup and restores it
    when disabled — the same mechanism
    [nvdacn/NVDAUpdateMirror](https://github.com/nvdacn/NVDAUpdateMirror) uses.
@@ -239,8 +239,8 @@ before installing.
   by nvda.ru or nvda.es use that catalog's own download counter. Files linked
   straight from a GitHub branch (raw links) have no count: GitHub does not
   count them.
-- **Exclude add-ons with unknown sort value.** A checkbox beside **Include
-  incompatible add-ons**, unchecked by default. When checked, add-ons with no
+- **Exclude add-ons with unknown sort value.** A checkbox on its own row under
+  the filters, unchecked by default. When checked, add-ons with no
   value for the current sort leave the list: no download count when sorting by
   Release file downloads, no date when sorting by First published or Last
   updated. Sorting by Name or Relevance hides nothing. Not every catalog
