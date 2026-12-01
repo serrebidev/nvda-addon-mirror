@@ -1,11 +1,12 @@
 """The Voice packs tab: nvda.ru voices as ordinary Add-on Store rows.
 
-nvda.ru's voices and speech models stay out of the Store catalog. The mirror
-lists them in voices.json as catalog rows without a SHA-256, because it never
-downloads them. This module turns those rows into NVDA's own store models, so
-the tab looks and acts like Available add-ons: same list, details pane,
-search, filters and Install action. NVDA's download checksum is skipped only
-for a row that came from voices.json with an empty hash.
+A voice the mirror has downloaded and scanned is in the Store catalog with its
+real SHA-256, so NVDA installs and updates it like any add-on. Its storeSource
+marks it, and the helper lists it only on this tab, never under Available or
+Incompatible add-ons. Voices not in the catalog yet come from voices.json as
+rows without a SHA-256; NVDA's download checksum is skipped only for those.
+Both look and act like Available add-ons: same list, details pane, search,
+filters and Install action.
 """
 import builtins
 import importlib
@@ -17,6 +18,10 @@ from urllib.request import Request, urlopen
 _ = getattr(builtins, "_", lambda text: text)
 
 VOICES = "VOICES"
+#: The mirror's storeSource for nvda.ru voice rows (mirror.VOICE_SOURCE_LABEL).
+VOICE_SOURCE = "NVDA Add-ons RU voice packs"
+#: Where the helper keeps a model's storeSource (addonStoreMirror.MODEL_SOURCE_ATTRIBUTE).
+MODEL_SOURCE_ATTRIBUTE = "_serrebiStoreSource"
 VOICES_URL = "https://nvda.serrebiradio.com/voices.json"
 MAX_VOICES_BYTES = 8 * 1024 * 1024
 
@@ -54,6 +59,11 @@ class VoicePacks:
 		"""A row from voices.json: no hash to check, and a listed link."""
 		return getattr(model, "sha256", None) == "" and getattr(model, "URL", None) in self.urls
 
+	@staticmethod
+	def isCatalogVoice(model):
+		"""A Store catalog row the mirror marks as an nvda.ru voice."""
+		return getattr(model, MODEL_SOURCE_ATTRIBUTE, "") == VOICE_SOURCE
+
 	def load(self, onLoaded):
 		"""Start loading unless loaded or loading; onLoaded() runs on the GUI thread."""
 		with self.lock:
@@ -85,11 +95,23 @@ class VoicePacks:
 
 		threading.Thread(target=run, name="serrebiVoicePacks", daemon=True).start()
 
-	def rows(self, store, lists, status, channels):
-		"""List items for the tab, filtered the way NVDA filters Available add-ons."""
+	def rows(self, store, lists, status, channels, catalogRows=()):
+		"""List items for the tab, filtered the way NVDA filters Available add-ons.
+
+		``catalogRows`` are NVDA's own Available rows; the catalog voices among
+		them come first, and voices.json adds only voices the catalog lacks.
+		"""
 		available = status._StatusFilterKey.AVAILABLE
-		result = []
+		result = [item for item in catalogRows if self.isCatalogVoice(item.model)]
+		# Every catalog voice, filtered or not, so a search never brings back its voices.json copy.
+		inCatalog = {getattr(model, "URL", None)
+			for channel in (getattr(store, "_availableAddons", None) or {}).values()
+			for model in channel.values() if self.isCatalogVoice(model)}
+		inCatalog.update(getattr(item.model, "URL", None) for item in result)
+		inCatalog.discard(None)
 		for model in self.models or ():
+			if getattr(model, "URL", None) in inCatalog:
+				continue
 			state = status.getStatus(model, available)
 			if (state in status._statusFilters[available]
 					and model.channel in channels._channelFilters[store._filterChannelKey]

@@ -8,6 +8,7 @@ import sys
 import tempfile
 import types
 import unittest
+import zipfile
 from unittest import mock
 
 import mirror
@@ -157,12 +158,14 @@ CLAM_VERSION = "ClamAV 1.5.5/28198/Mon Nov 30 23:26:42 2026"
 CLAM_NOW = mirror.time.mktime(mirror.time.strptime("Mon Nov 30 23:26:42 2026", "%a %b %d %H:%M:%S %Y")) + 3600
 
 
-class ClamAVFallbackTests(unittest.TestCase):
+class VoiceDownloadTests(unittest.TestCase):
     def setUp(self):
         self.voice = mirror.voice_record(neural())
         self.scanned = []
         self.downloads = 0
         self.stdout, self.code = "", 0
+        self.manifest = ('name = NeuralVoices-voice-Shruti\nversion = 6.0.70000\n'
+                         'minimumNVDAVersion = 2023.1\nlastTestedNVDAVersion = 2026.1\n')
         for patcher in (mock.patch.object(mirror.time, "sleep"),
                         mock.patch.object(mirror, "urlopen", side_effect=self.download),
                         mock.patch("subprocess.run", side_effect=self.clamd)):
@@ -171,7 +174,10 @@ class ClamAVFallbackTests(unittest.TestCase):
 
     def download(self, request, timeout):
         self.downloads += 1
-        return io.BytesIO(b"voice bytes")
+        bundle = io.BytesIO()
+        with zipfile.ZipFile(bundle, "w") as archive:
+            archive.writestr("manifest.ini", self.manifest)
+        return io.BytesIO(bundle.getvalue())
 
     def clamd(self, args, **_kwargs):
         if args[1] == "--version":
@@ -179,16 +185,30 @@ class ClamAVFallbackTests(unittest.TestCase):
         self.scanned.append((args[-1], os.path.exists(args[-1])))
         return types.SimpleNamespace(stdout=self.stdout.replace("PATH", args[-1]), returncode=self.code)
 
-    def test_a_voice_is_downloaded_scanned_marked_clean_and_deleted_once(self):
+    def fetch(self, cache, now=None):
+        return mirror.clamav_voice_scans([self.voice], cache, now or CLAM_NOW, clamdscan="clamdscan")
+
+    def test_a_voice_is_downloaded_hashed_read_scanned_and_deleted_once(self):
         cache = {}
-        self.assertTrue(mirror.clamav_voice_scans([self.voice], cache, CLAM_NOW, clamdscan="clamdscan"))
+        self.assertTrue(self.fetch(cache))
         [(path, existed)] = self.scanned
         self.assertTrue(existed)
         self.assertFalse(os.path.exists(path))
         record = cache["clam:" + URL]
-        self.assertEqual(("clean", "28198"), (record["result"], record["database"]))
-        self.assertFalse(mirror.clamav_voice_scans([self.voice], cache, CLAM_NOW, clamdscan="clamdscan"))
+        self.assertEqual(("clean", "28198", "NeuralVoices-voice-Shruti", "6.0.70000", "2026.1"),
+                         (record["result"], record["database"], record["manifest_name"],
+                          record["manifest_version"], record["manifest_last_tested"]))
+        self.assertEqual(64, len(record["sha256"]))
+        self.assertFalse(self.fetch(cache))
         self.assertEqual(1, self.downloads)
+
+    def test_a_new_version_is_downloaded_again(self):
+        cache = {}
+        self.fetch(cache)
+        self.voice["addonVersionName"] = "6.1"
+        self.fetch(cache)
+        self.assertEqual(2, self.downloads)
+        self.assertEqual("6.1", cache["clam:" + URL]["version"])
 
     def test_a_threat_is_infected_and_a_limit_is_only_incomplete(self):
         self.code = 1
@@ -196,30 +216,39 @@ class ClamAVFallbackTests(unittest.TestCase):
                                ("PATH: Heuristics.Limits.Exceeded.MaxFileSize FOUND\n", "incomplete")):
             with self.subTest(result=result):
                 self.stdout, cache = stdout, {}
-                mirror.clamav_voice_scans([self.voice], cache, CLAM_NOW, clamdscan="clamdscan")
+                self.fetch(cache)
                 self.assertEqual(result, cache["clam:" + URL]["result"])
 
     def test_stale_signatures_scan_nothing(self):
-        self.assertFalse(mirror.clamav_voice_scans(
-            [self.voice], {}, CLAM_NOW + mirror.CLAMAV_MAX_DB_AGE_SECONDS, clamdscan="clamdscan"))
+        self.assertFalse(self.fetch({}, CLAM_NOW + mirror.CLAMAV_MAX_DB_AGE_SECONDS))
         self.assertEqual(0, self.downloads)
 
-    def test_clamav_runs_only_once_virustotal_is_spent(self):
+    def test_downloads_run_every_build_even_without_a_virustotal_key(self):
         with tempfile.TemporaryDirectory() as folder, \
-                mock.patch.object(mirror, "clamav_voice_scans", return_value=False) as clam, \
-                mock.patch.object(mirror, "_vt_request", return_value=(404, None)):
-            cache = os.path.join(folder, "vt.json")
-            mirror.virustotal_scans([], now=CLAM_NOW, cache_path=cache, key="k", voices=[self.voice])
-            clam.assert_not_called()
-            with open(cache, "w", encoding="utf-8") as f:
-                json.dump({"__budget__": {"day": mirror.time.strftime("%Y-%m-%d", mirror.time.gmtime(CLAM_NOW)),
-                                          "used": mirror.VT_DAILY_BUDGET}}, f)
-            mirror.virustotal_scans([], now=CLAM_NOW, cache_path=cache, key="k", voices=[self.voice])
-            clam.assert_called_once()
+                mock.patch.object(mirror, "clamav_voice_scans", return_value=False) as clam:
+            mirror.virustotal_scans([], now=CLAM_NOW, cache_path=os.path.join(folder, "vt.json"),
+                                    key="", voices=[self.voice])
+        clam.assert_called_once()
+
+    def test_virustotal_looks_up_the_bytes_we_downloaded(self):
+        cache = {}
+        self.fetch(cache)
+        ours = cache["clam:" + URL]["sha256"]
+        calls = []
+        stats = {"data": {"attributes": {"last_analysis_stats": {"malicious": 0, "harmless": 60}}}}
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(
+                mirror, "_vt_request", side_effect=lambda path, key, data=None: calls.append(path) or (200, stats)):
+            vt = os.path.join(folder, "vt.json")
+            with open(vt, "w", encoding="utf-8") as f:
+                json.dump(cache, f)
+            mirror.virustotal_scans([], now=CLAM_NOW, cache_path=vt, key="k", voices=[self.voice])
+        self.assertEqual([f"files/{ours}"], calls)
+        self.assertEqual(f"https://www.virustotal.com/gui/file/{ours}", self.voice["vtScanUrl"])
 
     def test_clamav_verdicts_list_or_reject_a_voice(self):
         clean, bad, partial = (dict(mirror.voice_record(dict(neural(), name=name)),
-                                    clamav={"result": result, "signatures": signatures})
+                                    clamav={"result": result, "signatures": signatures},
+                                    _download={"sha256": SHA})
                                for name, result, signatures in (
                                    (neural()["name"], "clean", []), ("bad", "infected", ["Win.Trojan.X"]),
                                    ("partial", "incomplete", ["Heuristics.Limits.Exceeded.MaxFileSize"])))
@@ -228,8 +257,24 @@ class ClamAVFallbackTests(unittest.TestCase):
             with open(os.path.join(out, mirror.VOICES_FILE), encoding="utf-8") as f:
                 listed = json.load(f)
         self.assertEqual([clean["addonId"]], [row["addonId"] for row in listed])
+        self.assertNotIn("_download", listed[0])
         self.assertEqual([("bad", "ClamAV: Win.Trojan.X")],
                          [(row["addonId"], row["reason"]) for row in rejected])
+
+    def test_safe_downloaded_voices_become_catalog_rows_from_their_manifest(self):
+        cache = {}
+        self.fetch(cache)
+        mirror.attach_voice_scans([self.voice], cache)
+        waiting = mirror.voice_record(dict(neural(), name="later", download_url="https://nvda.ru/l.nvda-addon"))
+        taken = mirror.voice_record(dict(neural(), name="clock", download_url="https://nvda.ru/c.nvda-addon"))
+        taken.update(clamav={"result": "clean"}, _download={"sha256": SHA, "manifest_name": "clock"})
+        [row] = mirror.voice_catalog_rows([self.voice, waiting, taken], {"clock"})
+        self.assertEqual(("NeuralVoices-voice-Shruti", "6.0.70000", cache["clam:" + URL]["sha256"]),
+                         (row["addonId"], row["addonVersionName"], row["sha256"]))
+        self.assertEqual({"major": 2023, "minor": 1, "patch": 0}, row["minNVDAVersion"])
+        self.assertEqual({"major": 2026, "minor": 1, "patch": 0}, row["lastTestedVersion"])
+        self.assertEqual(mirror.VOICE_SOURCE_LABEL, row["storeSource"])
+        self.assertFalse({"engine", "driver", "gender", "_download"} & set(row))
 
 
 def loadVoices():
@@ -263,6 +308,37 @@ class HelperVoiceTests(unittest.TestCase):
                         for name, state, channel in (("a", "ok", "stable"), ("b", "hidden", "stable"),
                                                      ("c", "ok", "beta"))]
         self.assertEqual([("a", "ok")], packs.rows(store, lists, status, channels))
+
+    def test_catalog_voices_lead_and_hide_their_voices_json_copies(self):
+        status = types.SimpleNamespace(
+            _StatusFilterKey=types.SimpleNamespace(AVAILABLE="available"), _statusFilters={"available": {"ok"}},
+            getStatus=lambda model, _key: "ok")
+        channels = types.SimpleNamespace(_channelFilters={"all": {"stable"}})
+        lists = types.SimpleNamespace(AddonListItemVM=lambda model, status: types.SimpleNamespace(model=model))
+
+        def model(name, url, source=""):
+            found = types.SimpleNamespace(name=name, URL=url, channel="stable")
+            if source:
+                setattr(found, self.module.MODEL_SOURCE_ATTRIBUTE, source)
+            return found
+        voice = model("v", "https://nvda.ru/v.nvda-addon", mirror.VOICE_SOURCE_LABEL)
+        hidden = model("h", "https://nvda.ru/h.nvda-addon", mirror.VOICE_SOURCE_LABEL)
+        addon = model("clock", "https://example.invalid/clock.nvda-addon", "GitHub release")
+        store = types.SimpleNamespace(_filterChannelKey="all", _filterByEnabledKey=lambda model: True,
+                                      _availableAddons={"stable": {"v": voice, "h": hidden, "clock": addon}})
+        packs = self.module.VoicePacks()
+        packs.models = [model("v-json", voice.URL), model("h-json", hidden.URL),
+                        model("new", "https://nvda.ru/new.nvda-addon")]
+        # Search left only "v" and the add-on in NVDA's own rows.
+        catalogRows = [types.SimpleNamespace(model=voice), types.SimpleNamespace(model=addon)]
+        self.assertEqual(["v", "new"], [item.model.name for item in
+                                        packs.rows(store, lists, status, channels, catalogRows)])
+        self.assertEqual([True, False], [packs.isCatalogVoice(m) for m in (voice, addon)])
+
+    def test_the_helper_names_the_mirrors_voice_source(self):
+        self.assertEqual(mirror.VOICE_SOURCE_LABEL, self.module.VOICE_SOURCE)
+        plugin = (VOICES_PATH.parent / "addonStoreMirror.py").read_text(encoding="utf-8")
+        self.assertIn(f'MODEL_SOURCE_ATTRIBUTE = "{self.module.MODEL_SOURCE_ATTRIBUTE}"', plugin)
 
     def test_the_checksum_is_skipped_only_for_listed_voice_links(self):
         class Downloader:

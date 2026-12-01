@@ -869,8 +869,13 @@ class CustomizationFeature:
 
 		def rows(store):
 			if getattr(store, "_serrebiVoices", False) and feature.voices is not None:
-				return feature.voices.rows(store, feature.lists, feature.status, feature.channels)
+				return feature.voices.rows(store, feature.lists, feature.status, feature.channels,
+					originalRows(store))
 			result = originalRows(store)
+			if feature.voices is not None and store._filteredStatusKey.name in ("AVAILABLE", "INCOMPATIBLE"):
+				# Catalog voices are listed only on the Voice packs tab; Installed and
+				# Updatable keep them, so they update like any add-on.
+				result = [item for item in result if not feature.voices.isCatalogVoice(item.model)]
 			return feature.favouriteRows(store, result) if getattr(store, "_serrebiFavourites", False) else result
 
 		def makeActions(store):

@@ -181,30 +181,43 @@ release file it counts only clicks through that catalog. GitHub keeps no
 count for branch files and the traffic API is owner-only, so raw links stay
 unknown (checked 2026-11-30).
 
-## Voice packs never enter the catalog
+## Voice packs: downloaded once per version, listed only on their tab
 
-nvda.ru's voices and models (`reject_reason` "voice/...") go to
-`voices.json`/`voices.html` (owner, 2026-12-01), never the store list: hashing
-them would pull ~100 GB from nvda.ru. The build never downloads them, with
-one exception: `clamav_voice_scans()`. Only once VirusTotal's daily budget is
-spent (or it answered 429), each voice VirusTotal has not scanned is
-downloaded once, scanned by the Mac's clamd, and deleted, for at most
-`CLAMAV_SECONDS_PER_BUILD`. The verdict is cached per URL as `clam:{url}` in
-`virusTotal.json`; a voice is never downloaded twice (a failed download
-retries after `CLAMAV_RETRY_SECONDS`). Clean lists the voice, infected
-rejects it, `incomplete` (clamd limits, or over 4000 MB) waits for
-VirusTotal. A ClamAV verdict is never written as `scanResults`: NVDA shows
-that field as VirusTotal's. Signatures older than
-`CLAMAV_MAX_DB_AGE_SECONDS` scan nothing. Mac setup: Homebrew `clamav`,
-`/opt/homebrew/etc/clamav/clamd.conf` (every detection on, limits at
-maximum), `brew services` runs clamd, and
-`~/Library/LaunchAgents/local.clamav.freshclam.plist` checks hourly. Its
+nvda.ru's voices and models (`reject_reason` "voice/...") stay out of the
+add-on list (owner, 2026-12-01). `clamav_voice_scans()` downloads each voice
+once per version, every build, for at most `CLAMAV_SECONDS_PER_BUILD`, English
+first: it hashes the bytes, reads `manifest.ini`, scans with the Mac's clamd,
+and deletes the file. That is the only voice download; never add another. The
+record is `clam:{url}` in `virusTotal.json`, keyed to the feed version, so a
+new version is fetched once and nothing else ever is (a failed download
+retries after `CLAMAV_RETRY_SECONDS`). Records from before versions and
+manifests were kept get the manifest by `_fill_manifest_by_range()`, once.
+
+`voice_verdict()`: ClamAV clean or VirusTotal clean lists a voice; ClamAV
+infected or `VT_MALICIOUS_BLOCK` VirusTotal engines remove it; `incomplete`
+(clamd limits, or over 4000 MB) waits for VirusTotal. VirusTotal looks up our
+SHA-256 and submits the URL when it has never seen the bytes; a voice not
+downloaded yet is found by URL (`urls/{id}` gives the fetched SHA-256).
+VirusTotal spends only calls left once no add-on file is due. A ClamAV
+verdict is never written as `scanResults`: NVDA shows that field as
+VirusTotal's.
+
+Listed voices go to `voices.json`/`voices.html`, and `voice_catalog_rows()`
+adds each downloaded one to the Store catalog with its real SHA-256 and its
+manifest's name, version and API versions, so NVDA installs and updates it
+like any add-on. A voice never takes an add-on's ID. The helper hides catalog
+rows whose storeSource is `VOICE_SOURCE_LABEL` from Available and
+Incompatible and lists them on the Voice packs tab; Installed and Updatable
+keep them. `voices.json` rows keep `sha256: ""` for helpers before 1.19.0,
+whose tab skips NVDA's checksum only for those links. NVDA without the helper
+lists catalog voices under Available add-ons.
+
+Mac setup: Homebrew `clamav`, `/opt/homebrew/etc/clamav/clamd.conf` (every
+detection on, limits at maximum, MaxThreads 4), `brew services` runs clamd,
+and `~/Library/LaunchAgents/local.clamav.freshclam.plist` checks hourly.
+Signatures older than `CLAMAV_MAX_DB_AGE_SECONDS` scan nothing. freshclam's
 `ERROR: NULL X509 store` is a cosmetic upstream bug (cisco-talos/clamav
-#1421); databases still pass their signature test. Rows carry
-`sha256: ""`; the helper's Voice packs tab skips NVDA's checksum only for a
-model with an empty hash whose URL is in `voices.json`. VirusTotal reaches
-them by URL (`urls/{id}` gives the fetched SHA-256) and only with calls left
-once no add-on file is due; add-ons always come first.
+#1421); databases still pass their signature test.
 
 ## Version history files are their own cache
 

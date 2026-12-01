@@ -347,27 +347,25 @@ in-page filter. The same data is available as JSON at `rejected.json`.
 ## Voice packs
 
 nvda-addons.ru publishes about 1,400 voices and speech models (NeuralVoices,
-RHVoice, Vocalizer, Silero and Vosk) as separate add-ons. They stay out of the
-store list, which they would bury, and the mirror does not hash them:
-that would pull about 100 GB from nvda.ru every recheck. Each build writes them,
-with English names, to [`voices.html`](https://nvda.serrebiradio.com/voices.html)
-and `voices.json`, linking to nvda.ru's own files.
+RHVoice, Vocalizer, Silero and Vosk) as separate add-ons. They stay out of
+the add-on list, which they would bury. Each build writes them, with English
+names, to [`voices.html`](https://nvda.serrebiradio.com/voices.html) and
+`voices.json`, linking to nvda.ru's own files.
 
-The helper adds a **Voice packs** tab to the Add-on Store. It is an ordinary
-add-on list: the same details pane, search, filters and **Install** action as
-Available add-ons. NVDA normally checks every download against the catalog's
-SHA-256. A voice has none, so the helper skips that check only for a link
-listed in `voices.json`.
+The mirror downloads each voice once per version, a few each build: it
+hashes the file, reads its manifest, scans it with ClamAV (every detection
+on, current signatures), and deletes it. A voice is listed once ClamAV or
+VirusTotal has scanned it clean, and removed when either one flags it.
+VirusTotal's result is added when it arrives.
 
-VirusTotal scans voices with the calls left over once no add-on file is
-waiting, and a voice that 3 or more engines call malicious leaves the list.
-VirusTotal's record for the download URL names the SHA-256 of the file it
-fetched, so a voice is scanned without the mirror downloading it.
-
-When VirusTotal's daily quota is spent, ClamAV takes over: each voice
-VirusTotal has not scanned is downloaded once, scanned with every ClamAV
-detection on and current signatures, and deleted. A clean voice is listed
-until VirusTotal's own verdict arrives; a flagged one leaves the list.
+A downloaded voice also joins the Store catalog with its real SHA-256, so
+NVDA installs and updates it like any add-on: an installed voice shows under
+Updatable add-ons and in NVDA's update notifications. The helper lists
+catalog voices only on its **Voice packs** tab, never under Available or
+Incompatible add-ons. The tab is an ordinary add-on list: the same details
+pane, search, filters and **Install** action as Available add-ons. Voices
+not downloaded yet come from `voices.json`, which has no SHA-256, so the
+helper skips NVDA's checksum only for those links.
 
 ## Version history
 
