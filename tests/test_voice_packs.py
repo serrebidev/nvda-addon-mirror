@@ -95,6 +95,19 @@ class VoiceScanTests(unittest.TestCase):
         self.assertEqual([f"urls/{url_id}", f"files/{SHA}"], self.calls)
         self.assertEqual(f"https://www.virustotal.com/gui/file/{SHA}", self.voice["vtScanUrl"])
 
+    def test_a_voice_clamav_cleared_still_gets_virustotal_later(self):
+        url_id = mirror._vt_url_id(URL)
+        with tempfile.TemporaryDirectory() as folder:
+            cache = os.path.join(folder, "vt.json")
+            with open(cache, "w", encoding="utf-8") as f:
+                json.dump({"clam:" + URL: {"checked": 1, "result": "clean", "signatures": [],
+                                           "database": "28198"}}, f)
+            with self.answer({f"urls/{url_id}": (404, None), "urls": (200, {})}):
+                self.scan(cache, 1000)
+        self.assertEqual([f"urls/{url_id}", "urls"], self.calls)
+        self.assertEqual("clean", self.voice["clamav"]["result"])
+        self.assertNotIn("scanResults", self.voice)
+
     def test_english_voices_are_asked_about_first(self):
         other = mirror.voice_record(dict(neural(), download_url="https://nvda.ru/a.nvda-addon"))
         english = mirror.voice_record(dict(neural(), name="NeuralVoices-voice-Aria-Natural-English-United-States",
