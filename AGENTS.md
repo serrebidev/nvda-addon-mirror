@@ -186,7 +186,14 @@ The archive comes from codeload (no API quota) at most once per
 Release history rides on the owner listings already fetched; a candidate
 without `history` forces one full listing, once, like `highest_asset`.
 Never fetch bundles or extra API pages for history. Each record's `url` is
-only ever downloaded by a user pressing the helper's Download button.
+only ever downloaded by a user pressing the helper's Download button. Each
+record's optional `downloads` is the release listing's own `download_count`
+(or the row's `assetDownloadCount` for the current version); never fetch
+anything to fill it.
+
+A pin repackages and self-hosts a bundle only when it renames the add-on.
+An unrenamed pin keeps the author's URL, so the release counter sees real
+installs and the Store shows its count.
 
 ## Two add-ons, one manifest name
 
