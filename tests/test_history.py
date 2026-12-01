@@ -25,6 +25,15 @@ class MergeTests(unittest.TestCase):
             [("1.2", 5, "English notes."), ("1.1", 3, "Old.")],
         )
 
+    def test_download_counts_come_from_the_first_source_that_knows_one(self):
+        merged = mirror.merge_history(
+            [mirror.history_record("1.2", "stable", 0, "", "", None),
+             mirror.history_record("1.1", "stable", 0, "", "", 9)],
+            [{"version": "1.2", "downloads": 5}, {"version": "1.1", "downloads": 3},
+             {"version": "1.0", "downloads": -1}],
+        )
+        self.assertEqual([r.get("downloads") for r in merged], [5, 9, None])
+
     def test_channels_stay_separate_and_junk_is_dropped(self):
         merged = mirror.merge_history([
             {"version": "2.0", "channel": "beta"}, {"version": "2.0"}, {"version": ""}, "x",
@@ -45,7 +54,7 @@ class ReleaseListingTests(unittest.TestCase):
             release("v1.0", "tool-1.0.nvda-addon", "One."),
             release("v1.5b", "tool-1.5.nvda-addon", "Beta.", prerelease=True),
             dict(release("v0.9", "tool-0.9.nvda-addon", "Old."),
-                 assets=[{"name": "tool-0.9.nvda-addon",
+                 assets=[{"name": "tool-0.9.nvda-addon", "download_count": 12,
                           "browser_download_url": "https://github.com/o/r/releases/download/v0.9/tool-0.9.nvda-addon"}]),
             {"tag_name": "draft", "draft": True, "assets": [{"name": "tool-3.0.nvda-addon"}]},
         ])
@@ -55,6 +64,8 @@ class ReleaseListingTests(unittest.TestCase):
             [("2.0", "stable", "Two."), ("1.5", "beta", "Beta."), ("1.0", "stable", "One."),
              ("0.9", "stable", "Old.")],
         )
+        self.assertEqual(stable["history"][-1]["downloads"], 12)
+        self.assertNotIn("downloads", stable["history"][0])
         self.assertEqual(stable["history"][-1]["url"],
                          "https://github.com/o/r/releases/download/v0.9/tool-0.9.nvda-addon")
 

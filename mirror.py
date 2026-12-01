@@ -1841,9 +1841,16 @@ def _fetch_one_pinned(spec, repo, addon_id):
     last_tested = (parse_api_version(_manifest_value(manifest_text, "lastTestedNVDAVersion"))
                    or parse_api_version(spec.get("last_tested_nvda_version") or ""))
 
-    # Rewrite manifest name -> addon_id, keep everything else.
-    new_manifest = _rename_manifest_name(manifest_text, addon_id)
-    patched = _repack_addon(raw, new_manifest.encode("utf-8"))
+    # Rewrite manifest name -> addon_id, keep everything else. An unrenamed
+    # bundle stays the author's own file, as for URL pins: rehosting it would
+    # hide installs from the release's download counter.
+    renamed = original_name != addon_id
+    if renamed:
+        patched = _repack_addon(
+            raw, _rename_manifest_name(manifest_text, addon_id).encode("utf-8"),
+        )
+    else:
+        patched = raw
 
     digest = hashlib.sha256(patched).hexdigest()
 
@@ -1864,10 +1871,14 @@ def _fetch_one_pinned(spec, repo, addon_id):
         "min_nvda": min_nvda,
         "last_tested": last_tested,
         "source": "pinned",
-        # Pre-computed: the build hashed the repackaged bundle above.
+        # Pre-computed: the build hashed the bundle it publishes above.
         "sha256": digest,
-        "_patched_bytes": patched,
     }
+    if renamed:
+        entry["_patched_bytes"] = patched
+    count = asset.get("download_count")
+    if type(count) is int and count >= 0:
+        entry["asset_download_count"] = count
     family = _asset_family(_windows_asset_name(asset["name"]))
     first = _first_releases(releases, page_size).get(family)
     if first:
@@ -2499,8 +2510,9 @@ def _asset_family(filename):
 
 
 #: Platform tag in a release file built for a non-Windows NVDA port, such as
-#: ``reloq-c-synth-linux-x64-2.1.3.nvda-addon``. Store clients run on Windows.
-_NON_WINDOWS_ASSET = re.compile(r"(?i)[-_.](?:linux|macos|darwin|android)(?=[-_.])")
+#: ``reloq-c-synth-linux-x64-2.1.3.nvda-addon`` or the Linda (Linux NVDA)
+#: build ``phonon-linda-x86_64.nvda-addon``. Store clients run on Windows.
+_NON_WINDOWS_ASSET = re.compile(r"(?i)[-_.](?:linux|linda|macos|darwin|android)(?=[-_.])")
 
 
 def _windows_asset_name(filename):
@@ -3005,9 +3017,9 @@ OFFICIAL_HISTORY_URL = (
 OFFICIAL_HISTORY_MAX_BYTES = 64 * 1024 * 1024
 
 
-def history_record(version, channel, date_ms, changelog, url=""):
+def history_record(version, channel, date_ms, changelog, url="", downloads=None):
     url = url.strip() if isinstance(url, str) else ""
-    return {
+    record = {
         "version": str(version or "").strip(),
         "channel": channel or "stable",
         "date": int(date_ms or 0),
@@ -3016,6 +3028,10 @@ def history_record(version, channel, date_ms, changelog, url=""):
         # only when a user asks for it, never by the build.
         "url": url if url.startswith("https://") else "",
     }
+    # The release listing's own counter for that file; absent when unknown.
+    if type(downloads) is int and downloads >= 0:
+        record["downloads"] = downloads
+    return record
 
 
 def _history_key(record):
@@ -3042,8 +3058,12 @@ def merge_history(*sources):
                 merged[key] = history_record(
                     record["version"], record.get("channel"),
                     record.get("date"), record.get("changelog"), record.get("url"),
+                    record.get("downloads"),
                 )
                 continue
+            downloads = record.get("downloads")
+            if "downloads" not in kept and type(downloads) is int and downloads >= 0:
+                kept["downloads"] = downloads
             if not kept["url"] and record.get("url"):
                 kept["url"] = history_record("", "", 0, "", record["url"])["url"]
             if not kept["changelog"] and record.get("changelog"):
@@ -3085,6 +3105,7 @@ def _release_histories(releases):
                     parse_iso8601_to_ms(release.get("published_at") or release.get("publishedAt")),
                     release.get("body") or release.get("description"),
                     asset.get("browser_download_url") or asset.get("downloadUrl"),
+                    asset.get("download_count", asset.get("downloadCount")),
                 )
             )
     return {family: merge_history(records)[:HISTORY_RELEASES_CACHED]
@@ -3168,6 +3189,7 @@ def write_histories(out_dir, published, release_histories, now=None, official=Tr
         current.setdefault(obj["addonId"].casefold(), []).append(history_record(
             obj.get("addonVersionName"), obj.get("channel"),
             obj.get("submissionTime"), obj.get("changelog"), obj.get("URL"),
+            obj.get("assetDownloadCount"),
         ))
     written = set()
     for addon_id, records in current.items():

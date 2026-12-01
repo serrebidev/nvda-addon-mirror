@@ -145,7 +145,7 @@ https://nvda.serrebiradio.com
 Three ways to do this:
 
 1. **Install the helper add-on** — latest build:
-   [Download addonStoreMirror 1.16.3](https://git.serrebiradio.com/serrebi/nvda-addon-mirror/releases/download/v1.16.3/addonStoreMirror-1.16.3.nvda-addon).
+   [Download addonStoreMirror 1.17.0](https://git.serrebiradio.com/serrebi/nvda-addon-mirror/releases/download/v1.17.0/addonStoreMirror-1.17.0.nvda-addon).
    It sets `[addonStore] baseServerURL` to the mirror on startup and restores it
    when disabled — the same mechanism
    [nvdacn/NVDAUpdateMirror](https://github.com/nvdacn/NVDAUpdateMirror) uses.
@@ -277,7 +277,9 @@ before installing.
   Help for that row.
 - **Previous versions.** The actions menu has "Previous versions" next to
   NVDA's own "What's new". It lists every version the mirror knows of, newest
-  first, with its date and channel, and shows the release notes of the one
+  first, with its date, channel and, where the release listing counts it,
+  how many times that version's file was downloaded, and shows the release
+  notes of the one
   you select. The installed version and the one the Store offers are marked.
   The list comes from the mirror's `history/{addonid}.json` (see "Version
   history" below), so it needs no GitHub access and works for every source.

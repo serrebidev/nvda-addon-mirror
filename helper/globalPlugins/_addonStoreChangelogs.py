@@ -16,6 +16,7 @@ from urllib.parse import quote, urlsplit
 from urllib.request import Request, urlopen
 
 _ = getattr(builtins, "_", lambda text: text)
+ngettext = getattr(builtins, "ngettext", lambda single, plural, n: single if n == 1 else plural)
 
 
 RELEASE_TIME_KEY = "releaseTime"
@@ -115,7 +116,8 @@ def historyRows(model, records):
 	records = list(records)
 	if current and not any(record["version"] == current for record in records):
 		records.insert(0, {"version": current, "channel": getattr(getattr(model, "channel", None), "value", ""),
-			"date": 0, "changelog": native or "", "url": getattr(model, "URL", "")})
+			"date": 0, "changelog": native or "", "url": getattr(model, "URL", ""),
+			"downloads": downloadCount(model)})
 	rows = []
 	for record in records:
 		version = record["version"]
@@ -126,6 +128,10 @@ def historyRows(model, records):
 		date = record.get("date")
 		if type(date) in (int, float) and math.isfinite(date) and date > _REAL_DATE_MS:
 			parts.append(_formattedDate(date) or "")
+		count = record.get("downloads")
+		if type(count) is int and count >= 0:
+			# Translators: Release file downloads of one version in the Previous versions list.
+			parts.append(ngettext("{count} download", "{count} downloads", count).format(count=format(count, "n")))
 		if version == installed:
 			# Translators: Marks the installed version in the Previous versions list.
 			parts.append(_("installed"))

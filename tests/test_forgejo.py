@@ -1,4 +1,5 @@
 """The Forgejo author source: config, release state, cache sharing, pins."""
+import hashlib
 import io
 import json
 import os
@@ -492,6 +493,22 @@ class ForgejoPinnedTests(unittest.TestCase):
             mirror.PINNED_FORGEJO_SOURCE_LABEL,
             entry["store_source_label"],
         )
+
+    def test_an_unrenamed_pin_keeps_the_authors_file_and_its_count(self):
+        """Rehosting the helper hid its download count (issue: count gone)."""
+        bundle = bundle_bytes("forgedAddon", "1.2")
+        releases = [{"prerelease": False, "tag_name": "v1.2", "name": "1.2",
+                     "assets": [{"name": "forgedAddon-1.2.nvda-addon", "download_count": 42,
+                                 "browser_download_url": "https://example.org/x"}]}]
+        with mock.patch.object(mirror, "http_get", return_value=json.dumps(releases).encode()),                 mock.patch.object(mirror, "cached_pinned_bundle", return_value=bundle):
+            [same] = mirror._fetch_one_pinned(
+                {"host": "forgejo", "fork_policy": "include"}, "serrebi/demo", "forgedAddon")
+            [renamed] = mirror._fetch_one_pinned(
+                {"host": "forgejo", "fork_policy": "include"}, "serrebi/demo", "other-forgedAddon")
+        self.assertNotIn("_patched_bytes", same)
+        self.assertEqual(hashlib.sha256(bundle).hexdigest(), same["sha256"])
+        self.assertEqual(42, same["asset_download_count"])
+        self.assertIn("_patched_bytes", renamed)
 
     def test_github_pin_carries_no_forgejo_label(self):
         releases = [{

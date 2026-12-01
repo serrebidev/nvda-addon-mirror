@@ -41,6 +41,16 @@ class ChangelogTests(unittest.TestCase):
         self.assertTrue(rows[2][0].startswith("1.0, ") and rows[2][0].endswith(", installed"))
         self.assertEqual(rows[2][3], "https://h/1.0.nvda-addon")
 
+    def test_previous_versions_say_each_versions_download_count(self):
+        model = Model(addonVersionName="2.0", changelog=None, channel=Model(value="stable"),
+                      _serrebiAssetDownloadCount=7)
+        rows = changelogs.historyRows(model, [
+            {"version": "1.0", "channel": "stable", "date": 0, "changelog": "", "downloads": 1},
+            {"version": "0.9", "channel": "stable", "date": 0, "changelog": "", "downloads": None},
+        ])
+        self.assertEqual([row[0] for row in rows],
+                         ["2.0, 7 downloads, this version", "1.0, 1 download", "0.9"])
+
     def test_previous_versions_always_list_the_offered_version(self):
         model = Model(addonVersionName="3.0", changelog=None, channel=Model(value="stable"))
         self.assertEqual(changelogs.historyRows(model, []),

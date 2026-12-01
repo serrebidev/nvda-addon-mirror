@@ -2175,6 +2175,13 @@ class BestMidiTests(unittest.TestCase):
         names = [c["asset_name"] for c in selected]
         self.assertEqual(["reloq-c-synth-x64-2.1.3.nvda-addon"], names)
 
+    def test_release_records_skip_linda_build(self):
+        """Linda is NVDA on Linux; its x86_64 build must not reach Windows users."""
+        assets = [{"name": "phonon-linda-x86_64.nvda-addon",
+                   "browser_download_url": "https://example.invalid/p"}]
+        self.assertEqual([], mirror._release_asset_candidates_from_records(
+            "masonasons/phonon-linux", [{"tag_name": "latest", "assets": assets}]))
+
 
 class TranslationTests(unittest.TestCase):
     def test_edge_reader_description_is_english(self):
