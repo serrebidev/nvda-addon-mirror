@@ -15,8 +15,6 @@
 #   MIRROR_ENV_FILE     file with VT_API_KEY etc (default ~/.config/nvda-addon-mirror/env)
 set -u
 export PATH="/opt/homebrew/bin:/opt/homebrew/opt/util-linux/bin:/usr/local/bin:$HOME/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-# Voice downloads and ClamAV scans run only where this names clamdscan.
-export MIRROR_CLAMDSCAN="${MIRROR_CLAMDSCAN:-/opt/homebrew/bin/clamdscan}"
 
 REPO_DIR="${MIRROR_REPO_DIR:-$HOME/nvda-addon-mirror}"
 DEPLOY_HOST="${MIRROR_DEPLOY_HOST:-root@100.103.9.33}"

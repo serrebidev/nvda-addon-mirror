@@ -5573,7 +5573,8 @@ def _vt_scan_result(sha256, record):
     }
 
 
-def virustotal_scans(entries, now=None, cache_path=None, key=None, priority=(), voices=()):
+def virustotal_scans(entries, now=None, cache_path=None, key=None, priority=(), voices=(),
+                     downloads_path=None):
     """Attach VirusTotal results to every published file the store lacks them for.
 
     The official store scans what it publishes; nothing else does. A file is
@@ -5589,12 +5590,16 @@ def virustotal_scans(entries, now=None, cache_path=None, key=None, priority=(), 
     VT_MALICIOUS_BLOCK or more engines call malicious.
 
     ``voices`` are voices.json rows (see voice_scans): they get only the
-    calls left once no add-on file is due (owner, 2026-12-01).
+    calls left once no add-on file is due (owner, 2026-12-01). What the voice
+    download worker learned is read from ``downloads_path`` (by default
+    voiceDownloads.json beside the cache); the build never downloads a voice.
     """
     key = key if key is not None else os.environ.get("VT_API_KEY", "").strip()
     now = time.time() if now is None else now
     cache_path = cache_path or VT_CACHE_PATH
     cache = load_json_cache(cache_path)
+    downloads = load_voice_downloads(cache, downloads_path or os.path.join(
+        os.path.dirname(cache_path) or ".", os.path.basename(VOICE_DOWNLOADS_PATH)))
     budget = cache.get("__budget__") if isinstance(cache.get("__budget__"), dict) else {}
     today = time.strftime("%Y-%m-%d", time.gmtime(now))
     if budget.get("day") != today:
@@ -5685,16 +5690,13 @@ def virustotal_scans(entries, now=None, cache_path=None, key=None, priority=(), 
             # Every due add-on file was asked about: voices may have the rest.
             addons_done = True
         if addons_done and voices:
-            calls = voice_scans(voices, cache, budget, key, now, calls)
-    # Every voice is downloaded once per version (owner, 2026-12-01): hashed
-    # and its manifest read for the catalog, ClamAV-scanned, then deleted.
-    downloaded = bool(voices) and clamav_voice_scans(voices, cache, now)
-    if calls or downloaded:
-        cache["__budget__"] = budget
-        os.makedirs(os.path.dirname(cache_path) or ".", exist_ok=True)
-        with open(cache_path + ".tmp", "w", encoding="utf-8") as f:
-            json.dump(cache, f)
-        os.replace(cache_path + ".tmp", cache_path)
+            calls = voice_scans(voices, cache, budget, key, now, calls, downloads)
+        if calls:
+            cache["__budget__"] = budget
+            os.makedirs(os.path.dirname(cache_path) or ".", exist_ok=True)
+            with open(cache_path + ".tmp", "w", encoding="utf-8") as f:
+                json.dump(cache, f)
+            os.replace(cache_path + ".tmp", cache_path)
 
     blocked = []
     scanned = 0
@@ -5709,7 +5711,7 @@ def virustotal_scans(entries, now=None, cache_path=None, key=None, priority=(), 
     log(f"VirusTotal: {scanned}/{len(scannable)} non-store files scanned; "
         f"{calls} API calls this build, {budget.get('used', 0)} today")
     if voices:
-        attach_voice_scans(voices, cache)
+        attach_voice_scans(voices, cache, downloads)
     return blocked
 
 
@@ -5723,7 +5725,7 @@ def _vt_url_id(url):
     return base64.urlsafe_b64encode(url.encode("utf-8")).decode("ascii").rstrip("=")
 
 
-def voice_scans(voices, cache, budget, key, now, calls):
+def voice_scans(voices, cache, budget, key, now, calls, downloads=None):
     """Spend leftover VirusTotal calls on voice packs; returns the call count.
 
     A voice this mirror downloaded (``clamav_voice_scans``) is looked up by
@@ -5752,7 +5754,7 @@ def voice_scans(voices, cache, budget, key, now, calls):
         if not url.startswith("https://"):
             continue
         record = dict(cache.get("url:" + url) or {})
-        ours = _voice_download(cache, row).get("sha256")
+        ours = _voice_download(downloads or {}, row).get("sha256")
         sha = ours or record.get("sha256")
         verdict = cache.get(sha) if sha else None
         if sha and not (isinstance(verdict, dict) and verdict.get("stats")):
@@ -5802,11 +5804,16 @@ def voice_scans(voices, cache, budget, key, now, calls):
 
 
 # Voice downloads (owner, 2026-12-01): each voice is downloaded once per
-# version, whenever a build has time. The bytes give the catalog its SHA-256
-# and manifest, clamd scans them (every detection on, limits at maximum,
-# freshclam hourly), and the file is deleted. A clean ClamAV verdict lists the
-# voice; VirusTotal is added when it answers. Cached per URL as clam:{url}.
-CLAMAV_SECONDS_PER_BUILD = int(os.environ.get("MIRROR_CLAMAV_SECONDS") or 15 * 60)
+# version by its own launchd worker (`mirror.py --download-voices`), never by
+# the build, which would miss its half-hour slot. The bytes give the catalog
+# its SHA-256 and manifest, clamd scans them (every detection on, limits at
+# maximum, freshclam hourly), and the file is deleted. A clean ClamAV verdict
+# lists the voice; VirusTotal is added when it answers. The build writes the
+# queue; the worker alone writes the downloads, one record per URL.
+VOICE_QUEUE_PATH = os.path.join(PINNED_BUNDLE_CACHE_PATH, "voiceQueue.json")
+VOICE_DOWNLOADS_PATH = os.path.join(PINNED_BUNDLE_CACHE_PATH, "voiceDownloads.json")
+#: One worker run; launchd starts the next a few minutes after it ends.
+CLAMAV_SECONDS_PER_RUN = int(os.environ.get("MIRROR_CLAMAV_SECONDS") or 25 * 60)
 #: Signatures older than this mean freshclam has stopped; scan nothing.
 CLAMAV_MAX_DB_AGE_SECONDS = 2 * 24 * 60 * 60
 #: clamd's own ceiling (MaxScanSize/MaxFileSize 4000M); larger is unscannable.
@@ -5854,9 +5861,28 @@ def clamav_scan_file(clamdscan, path):
     return "infected", [name for name in found if not name.startswith(CLAMAV_INCOMPLETE)]
 
 
-def _voice_download(cache, row):
-    """The clam:{url} record for this voice's current version, or {}."""
-    record = cache.get("clam:" + (row.get("URL") or "")) or {}
+def _save_json_atomic(path, data):
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
+    os.replace(path + ".tmp", path)
+
+
+def load_voice_downloads(vt_cache=None, path=None):
+    """{url: record} from the voice download worker.
+
+    Builds of 2026-12-01 kept these in virusTotal.json as clam:{url}; those
+    are read too until the worker has saved its own copy.
+    """
+    downloads = {key[len("clam:"):]: value for key, value in (vt_cache or {}).items()
+                 if key.startswith("clam:") and isinstance(value, dict)}
+    downloads.update(load_json_cache(path or VOICE_DOWNLOADS_PATH))
+    return downloads
+
+
+def _voice_download(downloads, row):
+    """The worker's record for this voice's current version, or {}."""
+    record = downloads.get(row.get("URL") or "") or {}
     version = row.get("addonVersionName")
     # Records written before versions were kept count as the current one.
     return record if record.get("result") and record.get("version", version) == version else {}
@@ -5877,28 +5903,29 @@ def _manifest_record(text):
             **_manifest_api_fields(text)}
 
 
-def clamav_voice_scans(voices, cache, now, clamdscan=None):
+def clamav_voice_scans(voices, downloads, now, clamdscan=None, save=None):
     """Download, hash, read, scan and delete each voice once per version.
 
-    Returns True when any cache record changed.
+    ``downloads`` is {url: record}; ``save()`` runs after every record so a
+    stopped worker loses at most one file. Returns True when any changed.
     """
     import shutil
     import tempfile
     changed = False
     for row in voices:
-        record = _voice_download(cache, row)
+        record = _voice_download(downloads, row)
         if record.get("sha256") and "manifest_last_tested" not in record:
             # Scanned before manifests were kept: two ranged requests, once.
             _fill_manifest_by_range(record, row["URL"])
             changed = True
 
     def due(row):
-        record = cache.get("clam:" + row["URL"]) or {}
-        return not _voice_download(cache, row) and (
+        record = downloads.get(row["URL"]) or {}
+        return not _voice_download(downloads, row) and (
             now - record.get("failed", 0) >= CLAMAV_RETRY_SECONDS
             or record.get("version") != row.get("addonVersionName"))
 
-    # Opt-in: only the Mac's build sets it, so tests and dev runs never download.
+    # Opt-in: only the Mac's worker sets it, so tests and dev runs never download.
     clamdscan = clamdscan or os.environ.get("MIRROR_CLAMDSCAN", "").strip()
     todo = [row for row in sorted(voices, key=lambda row: not is_english_voice(row))
             if (row.get("URL") or "").startswith("https://") and due(row)]
@@ -5907,7 +5934,7 @@ def clamav_voice_scans(voices, cache, now, clamdscan=None):
     database = clamav_database(clamdscan, now)
     if not database:
         return changed
-    deadline = time.monotonic() + CLAMAV_SECONDS_PER_BUILD
+    deadline = time.monotonic() + CLAMAV_SECONDS_PER_RUN
     counts = {}
     folder = tempfile.mkdtemp(prefix="voice-scan-")
     try:
@@ -5933,22 +5960,26 @@ def clamav_voice_scans(voices, cache, now, clamdscan=None):
                 if isinstance(exc, HTTPError):
                     exc.close()
                 log(f"ClamAV: could not download {url}: {exc}")
-                cache["clam:" + url] = {"failed": now, "version": row.get("addonVersionName")}
+                downloads[url] = {"failed": now, "version": row.get("addonVersionName")}
                 counts["failed"] = counts.get("failed", 0) + 1
+                if save:
+                    save()
                 continue
             finally:
                 if os.path.exists(path):
                     os.remove(path)
             if verdict is None:
-                log("ClamAV: clamd failed a scan; the rest wait for a later build")
+                log("ClamAV: clamd failed a scan; the rest wait for a later run")
                 break
             result, signatures = verdict
             record = {"checked": now, "result": result, "signatures": signatures,
                       "database": database, "version": row.get("addonVersionName")}
             if complete:
                 record.update(sha256=digest.hexdigest(), size=size, **_manifest_record(manifest))
-            cache["clam:" + url] = record
+            downloads[url] = record
             counts[result] = counts.get(result, 0) + 1
+            if save:
+                save()
             if result == "infected":
                 log(f"ClamAV: {row.get('addonId')} flagged: {', '.join(signatures)}")
     finally:
@@ -5958,11 +5989,32 @@ def clamav_voice_scans(voices, cache, now, clamdscan=None):
     return changed or bool(counts)
 
 
-def attach_voice_scans(voices, cache):
+def download_voices(now=None, queue_path=None, downloads_path=None, vt_cache_path=None):
+    """The voice download worker: one run over the queue the last build wrote."""
+    queue = load_json_cache(queue_path or VOICE_QUEUE_PATH).get("voices")
+    if not isinstance(queue, list) or not queue:
+        log("Voice downloads: no queue yet; the next build writes it")
+        return
+    path = downloads_path or VOICE_DOWNLOADS_PATH
+    downloads = load_voice_downloads(load_json_cache(vt_cache_path or VT_CACHE_PATH), path)
+    rows = [row for row in queue if isinstance(row, dict) and isinstance(row.get("URL"), str)]
+    if clamav_voice_scans(rows, downloads, time.time() if now is None else now,
+                          save=lambda: _save_json_atomic(path, downloads)):
+        _save_json_atomic(path, downloads)
+
+
+def write_voice_queue(voices, path=None):
+    """What the worker needs from this build's voice rows, English first."""
+    _save_json_atomic(path or VOICE_QUEUE_PATH, {"voices": [
+        {key: row.get(key) for key in ("URL", "addonVersionName", "addonId", "displayName")}
+        for row in voices]})
+
+
+def attach_voice_scans(voices, cache, downloads=None):
     """Give voice rows the scanResults their cached verdicts support."""
     scanned = 0
     for row in voices:
-        download = _voice_download(cache, row)
+        download = _voice_download(downloads or {}, row)
         # VirusTotal's answer for the bytes we hashed, else for what it fetched.
         sha = download.get("sha256") or (cache.get("url:" + (row.get("URL") or "")) or {}).get("sha256")
         scan = _vt_scan_result(sha, cache.get(sha)) if sha else None
@@ -7545,7 +7597,12 @@ def main():
                         default=DEFAULT_SITE_BASE_URL,
                         help="public base URL of the mirror (used for hosted pinned add-ons)")
     parser.add_argument("--workers", type=int, default=10)
+    parser.add_argument("--download-voices", action="store_true",
+                        help="run the voice download worker once (needs MIRROR_CLAMDSCAN) and exit")
     args = parser.parse_args()
+    if args.download_voices:
+        download_voices()
+        return
 
     sources = args.sources.split(",")
     locales = args.locales.split(",") if args.locales else LOCALES
@@ -7684,6 +7741,8 @@ def main():
     log(f"After filter: {len(todo)} accepted, {len(rejected)} rejected")
     # nvda.ru voices: their own page, and the catalog once downloaded.
     voices = voice_records(voice_entries) if "ru" in sources else None
+    if voices and not args.limit:
+        write_voice_queue(voices)
     independent = {
         source: [e for e in todo if e["source"] == source]
         for source in COMMUNITY_CATALOG_SOURCES if source in sources

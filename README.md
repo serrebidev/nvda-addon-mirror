@@ -352,7 +352,7 @@ the add-on list, which they would bury. Each build writes them, with English
 names, to [`voices.html`](https://nvda.serrebiradio.com/voices.html) and
 `voices.json`, linking to nvda.ru's own files.
 
-The mirror downloads each voice once per version, a few each build: it
+A separate worker on the build Mac downloads each voice once per version: it
 hashes the file, reads its manifest, scans it with ClamAV (every detection
 on, current signatures), and deletes it. A voice is listed once ClamAV or
 VirusTotal has scanned it clean, and removed when either one flags it.

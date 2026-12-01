@@ -185,12 +185,21 @@ unknown (checked 2026-11-30).
 
 nvda.ru's voices and models (`reject_reason` "voice/...") stay out of the
 add-on list (owner, 2026-12-01). `clamav_voice_scans()` downloads each voice
-once per version, every build, for at most `CLAMAV_SECONDS_PER_BUILD`, English
-first: it hashes the bytes, reads `manifest.ini`, scans with the Mac's clamd,
-and deletes the file. That is the only voice download; never add another. The
-record is `clam:{url}` in `virusTotal.json`, keyed to the feed version, so a
-new version is fetched once and nothing else ever is (a failed download
-retries after `CLAMAV_RETRY_SECONDS`). Records from before versions and
+once per version, English first: it hashes the bytes, reads `manifest.ini`,
+scans with the Mac's clamd, and deletes the file. That is the only voice
+download; never add another. It runs in its own launchd worker
+(`scripts/launchd/com.serrebi.nvda-voice-downloads.plist`, `mirror.py
+--download-voices`, `CLAMAV_SECONDS_PER_RUN` a run, log
+`~/Library/Logs/nvda-voice-downloads.log`), never inside the build: one large
+voice held the 2026-12-01 11:32 build past its next half-hour slot. Downloads
+are opt-in through `MIRROR_CLAMDSCAN`, which only that plist sets, so tests and
+dev runs never download. The build writes `.bundlecache/voiceQueue.json`; the
+worker alone writes `.bundlecache/voiceDownloads.json` ({url: record}, saved
+after every file), and the build only reads it. A record is keyed to the feed
+version, so a new version is fetched once and nothing else ever is (a failed
+download retries after `CLAMAV_RETRY_SECONDS`). Builds of 2026-12-01 kept
+records as `clam:{url}` in `virusTotal.json`; `load_voice_downloads()` still
+reads those. Records from before versions and
 manifests were kept get the manifest by `_fill_manifest_by_range()`, once.
 
 `voice_verdict()`: ClamAV clean or VirusTotal clean lists a voice; ClamAV

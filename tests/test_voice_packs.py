@@ -196,7 +196,7 @@ class VoiceDownloadTests(unittest.TestCase):
         [(path, existed)] = self.scanned
         self.assertTrue(existed)
         self.assertFalse(os.path.exists(path))
-        record = cache["clam:" + URL]
+        record = cache[URL]
         self.assertEqual(("clean", "28198", "NeuralVoices-voice-Shruti", "6.0.70000", "2026.1"),
                          (record["result"], record["database"], record["manifest_name"],
                           record["manifest_version"], record["manifest_last_tested"]))
@@ -210,7 +210,7 @@ class VoiceDownloadTests(unittest.TestCase):
         self.voice["addonVersionName"] = "6.1"
         self.fetch(cache)
         self.assertEqual(2, self.downloads)
-        self.assertEqual("6.1", cache["clam:" + URL]["version"])
+        self.assertEqual("6.1", cache[URL]["version"])
 
     def test_a_threat_is_infected_and_a_limit_is_only_incomplete(self):
         self.code = 1
@@ -219,29 +219,44 @@ class VoiceDownloadTests(unittest.TestCase):
             with self.subTest(result=result):
                 self.stdout, cache = stdout, {}
                 self.fetch(cache)
-                self.assertEqual(result, cache["clam:" + URL]["result"])
+                self.assertEqual(result, cache[URL]["result"])
 
     def test_stale_signatures_scan_nothing(self):
         self.assertFalse(self.fetch({}, CLAM_NOW + mirror.CLAMAV_MAX_DB_AGE_SECONDS))
         self.assertEqual(0, self.downloads)
 
-    def test_downloads_run_every_build_even_without_a_virustotal_key(self):
+    def test_the_build_never_downloads_a_voice(self):
         with tempfile.TemporaryDirectory() as folder, \
-                mock.patch.object(mirror, "clamav_voice_scans", return_value=False) as clam:
+                mock.patch.object(mirror, "clamav_voice_scans") as clam, \
+                mock.patch.object(mirror, "_vt_request", return_value=(404, None)):
             mirror.virustotal_scans([], now=CLAM_NOW, cache_path=os.path.join(folder, "vt.json"),
-                                    key="", voices=[self.voice])
-        clam.assert_called_once()
+                                    key="k", voices=[self.voice])
+        clam.assert_not_called()
+        self.assertEqual(0, self.downloads)
+
+    def test_the_worker_downloads_the_queue_and_saves_each_record(self):
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.dict(os.environ, {"MIRROR_CLAMDSCAN": "clamdscan"}):
+            queue, saved = os.path.join(folder, "queue.json"), os.path.join(folder, "downloads.json")
+            mirror.write_voice_queue([self.voice], queue)
+            mirror.download_voices(now=CLAM_NOW, queue_path=queue, downloads_path=saved,
+                                   vt_cache_path=os.path.join(folder, "vt.json"))
+            with open(saved, encoding="utf-8") as f:
+                self.assertEqual("clean", json.load(f)[URL]["result"])
+            mirror.download_voices(now=CLAM_NOW, queue_path=queue, downloads_path=saved,
+                                   vt_cache_path=os.path.join(folder, "vt.json"))
+        self.assertEqual(1, self.downloads)
 
     def test_virustotal_looks_up_the_bytes_we_downloaded(self):
         cache = {}
         self.fetch(cache)
-        ours = cache["clam:" + URL]["sha256"]
+        ours = cache[URL]["sha256"]
         calls = []
         stats = {"data": {"attributes": {"last_analysis_stats": {"malicious": 0, "harmless": 60}}}}
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(
                 mirror, "_vt_request", side_effect=lambda path, key, data=None: calls.append(path) or (200, stats)):
             vt = os.path.join(folder, "vt.json")
-            with open(vt, "w", encoding="utf-8") as f:
+            with open(os.path.join(folder, "voiceDownloads.json"), "w", encoding="utf-8") as f:
                 json.dump(cache, f)
             mirror.virustotal_scans([], now=CLAM_NOW, cache_path=vt, key="k", voices=[self.voice])
         self.assertEqual([f"files/{ours}"], calls)
@@ -266,12 +281,12 @@ class VoiceDownloadTests(unittest.TestCase):
     def test_safe_downloaded_voices_become_catalog_rows_from_their_manifest(self):
         cache = {}
         self.fetch(cache)
-        mirror.attach_voice_scans([self.voice], cache)
+        mirror.attach_voice_scans([self.voice], {}, cache)
         waiting = mirror.voice_record(dict(neural(), name="later", download_url="https://nvda.ru/l.nvda-addon"))
         taken = mirror.voice_record(dict(neural(), name="clock", download_url="https://nvda.ru/c.nvda-addon"))
         taken.update(clamav={"result": "clean"}, _download={"sha256": SHA, "manifest_name": "clock"})
         [row] = mirror.voice_catalog_rows([self.voice, waiting, taken], {"clock"})
-        self.assertEqual(("NeuralVoices-voice-Shruti", "6.0.70000", cache["clam:" + URL]["sha256"]),
+        self.assertEqual(("NeuralVoices-voice-Shruti", "6.0.70000", cache[URL]["sha256"]),
                          (row["addonId"], row["addonVersionName"], row["sha256"]))
         self.assertEqual({"major": 2023, "minor": 1, "patch": 0}, row["minNVDAVersion"])
         self.assertEqual({"major": 2026, "minor": 1, "patch": 0}, row["lastTestedVersion"])

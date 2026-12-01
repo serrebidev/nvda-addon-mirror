@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.serrebi.nvda-voice-downloads</string>
+  <!-- One run downloads, hashes, ClamAV-scans and deletes voices for up to
+       CLAMAV_SECONDS_PER_RUN; launchd never overlaps runs, so this starts the
+       next one shortly after. The build only reads what it saves. -->
+  <key>ProgramArguments</key>
+  <array>
+    <string>/opt/homebrew/bin/python3</string>
+    <string>mirror.py</string>
+    <string>--download-voices</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>/Users/serrebi/nvda-addon-mirror</string>
+  <key>StartInterval</key>
+  <integer>300</integer>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>StandardOutPath</key>
+  <string>/Users/serrebi/Library/Logs/nvda-voice-downloads.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/serrebi/Library/Logs/nvda-voice-downloads.log</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>HOME</key>
+    <string>/Users/serrebi</string>
+    <key>MIRROR_CLAMDSCAN</key>
+    <string>/opt/homebrew/bin/clamdscan</string>
+  </dict>
+</dict>
+</plist>
