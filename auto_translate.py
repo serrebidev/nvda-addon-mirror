@@ -36,6 +36,7 @@ have had anyway.
 
 import argparse
 import json
+import re
 import sys
 
 import mirror
@@ -45,6 +46,37 @@ import audit_translations
 
 def log(message):
     print(message, flush=True)
+
+
+#: Product names written as one word; splitting them would misname them.
+_JOINED_NAMES = (
+    "ChatGPT", "DeepL", "DropBox", "GitHub", "GitLab", "JavaScript", "LibreOffice",
+    "MathCAT", "MathPlayer", "OneDrive", "OneNote", "OpenAI", "OpenOffice",
+    "PowerPoint", "PowerShell", "RHVoice", "SoundCloud", "SpeaKey", "TalkBack",
+    "TeamTalk", "TeamViewer", "VoiceOver", "WhatsApp", "WiFi", "WordPad", "YouTube",
+    "iTunes",
+)
+_WORD_BREAK = re.compile(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
+
+
+def readable_name(name, addon_id):
+    """'2FAGenerator' -> '2FA Generator' when a name is only its joined-up ID.
+
+    A catalog with no real name falls back to the add-on ID, which a screen
+    reader speaks as one long word. Only a name equal to its ID changes; known
+    product names stay joined and digits never split, so "foobar2000" and
+    "YouTubeTranscripts" ("YouTube Transcripts") keep their brands. Returns ""
+    when there is nothing to change.
+    """
+    if not name or name.casefold() != (addon_id or "").casefold() \
+            or not re.fullmatch(r"[A-Za-z0-9_]+", name):
+        return ""
+    words = " ".join(_WORD_BREAK.sub(" ", name.replace("_", " ")).split())
+    for joined in _JOINED_NAMES:
+        words = re.sub(re.escape(_WORD_BREAK.sub(" ", joined)), joined, words, flags=re.I)
+    if words == name.replace("_", " ") and "_" not in name:
+        return ""
+    return words[:1].upper() + words[1:]
 
 
 def load_cache(path):
@@ -204,6 +236,10 @@ def build_overlay(addons, cache):
             if english and english != text:
                 # The store's field is displayName; the overlay's is summary.
                 fields["summary" if field == "displayName" else field] = english
+        if "summary" not in fields:
+            spaced = readable_name(entry.get("displayName"), addon_id)
+            if spaced:
+                fields["summary"] = spaced
         if fields:
             overlay[addon_id] = fields
     return overlay

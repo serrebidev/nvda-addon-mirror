@@ -129,6 +129,30 @@ class OverlayTests(unittest.TestCase):
         self.assertEqual({}, auto_translate.build_overlay(entries, cache))
 
 
+class ReadableNameTests(unittest.TestCase):
+    """A name that is only its joined-up add-on ID gets word breaks."""
+
+    def test_joined_ids_split_and_brands_stay_whole(self):
+        for name, expected in (("2FAGenerator", "2FA Generator"),
+                               ("NVDABackupManager", "NVDA Backup Manager"),
+                               ("YouTubeTranscripts", "YouTube Transcripts"),
+                               ("TalkBackSoundEffectForNVDA", "TalkBack Sound Effect For NVDA"),
+                               ("appOn", "App On"), ("Speech_Resumer", "Speech Resumer"),
+                               ("RHVoice", ""), ("foobar2000", ""), ("clock", "")):
+            with self.subTest(name=name):
+                self.assertEqual(expected, auto_translate.readable_name(name, name))
+        # A real name, even a joined one, is the author's choice.
+        self.assertEqual("", auto_translate.readable_name("ClockPro", "clockPlus"))
+
+    def test_the_spaced_name_survives_the_next_build(self):
+        overlay = auto_translate.build_overlay([addon("2FAGenerator", "2FAGenerator")], {})
+        self.assertEqual({"2FAGenerator": {"summary": "2FA Generator"}}, overlay)
+        # Next build publishes the spaced name and records the original.
+        restored = auto_translate.with_original_text(
+            [addon("2FAGenerator", "2FA Generator")], {"2FAGenerator": {"displayName": "2FAGenerator"}})
+        self.assertEqual(overlay, auto_translate.build_overlay(restored, {}))
+
+
 class RepeatBuildTests(unittest.TestCase):
     """A translated add-on stays translated, and is not sent again."""
 

@@ -326,7 +326,10 @@ into other locales.
   non-English text; the maintainer adds an English `summary`/`description`
   per add-on ID to `translations.json`. `auto_translate.py` only reports the
   queue now (`collect_work()`) and rebuilds `autoTranslations.json` from the
-  existing cache.
+  existing cache, plus `readable_name()` word breaks for names that are only
+  their joined-up ID (add a product to `_JOINED_NAMES` to keep it whole).
+  `autoTranslations.json` is generated and untracked (2026-12-01): a tracked
+  copy rewritten by every build blocked the Mac's `git pull --ff-only`.
 - Never put a provider key back into the refresh script or the code. The old
   `OPENROUTER_API_KEY` secret was deleted.
 

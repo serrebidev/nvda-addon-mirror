@@ -535,7 +535,10 @@ provider any more — translation is the maintainer's job.
 `auto_translate.py` runs after each build and reports the queue: what is still
 not English, for the maintainer to handle. It also rebuilds
 `autoTranslations.json` — a generated overlay published with the site and
-restored on the next build — from the cache of answers already given.
+read by the next build, never committed — from the cache of answers already
+given. It also gives a name that is only its joined-up add-on ID word breaks
+("2FAGenerator" becomes "2FA Generator"), keeping known product names such as
+YouTube or RHVoice whole.
 `translations.json` is merged **over** it per field, so a hand-written
 correction is never overwritten, and correcting only a summary does not
 discard a generated description.

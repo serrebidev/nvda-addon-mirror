@@ -30,6 +30,9 @@ AGENTS.local.md
 
 # Pre-overlay text mirror.py hands to auto_translate.py; rebuilt every build.
 autoTranslationSources.json
+# The generated English overlay, rebuilt by auto_translate.py after every
+# build. Tracked, a build's rewrite blocked the Mac's git pull.
+autoTranslations.json
 
 # Built helper add-on packages
 dist/
