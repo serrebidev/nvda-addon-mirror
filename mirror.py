@@ -5898,7 +5898,8 @@ def clamav_voice_scans(voices, cache, now, clamdscan=None):
             now - record.get("failed", 0) >= CLAMAV_RETRY_SECONDS
             or record.get("version") != row.get("addonVersionName"))
 
-    clamdscan = clamdscan or shutil.which("clamdscan")
+    # Opt-in: only the Mac's build sets it, so tests and dev runs never download.
+    clamdscan = clamdscan or os.environ.get("MIRROR_CLAMDSCAN", "").strip()
     todo = [row for row in sorted(voices, key=lambda row: not is_english_voice(row))
             if (row.get("URL") or "").startswith("https://") and due(row)]
     if not todo or not clamdscan:
@@ -5929,6 +5930,8 @@ def clamav_voice_scans(voices, cache, now, clamdscan=None):
                 verdict = (clamav_scan_file(clamdscan, path) if complete
                            else ("incomplete", ["larger than clamd can scan"]))
             except (OSError, ValueError, http.client.HTTPException) as exc:
+                if isinstance(exc, HTTPError):
+                    exc.close()
                 log(f"ClamAV: could not download {url}: {exc}")
                 cache["clam:" + url] = {"failed": now, "version": row.get("addonVersionName")}
                 counts["failed"] = counts.get("failed", 0) + 1

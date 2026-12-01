@@ -66,9 +66,11 @@ class VoiceScanTests(unittest.TestCase):
     def setUp(self):
         self.voice = mirror.voice_record(neural())
         self.calls = []
-        patcher = mock.patch.object(mirror.time, "sleep")
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        # The build's own clamdscan must never turn a test into a real download.
+        for patcher in (mock.patch.object(mirror.time, "sleep"),
+                        mock.patch.dict(os.environ, {"MIRROR_CLAMDSCAN": ""})):
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
     def answer(self, responses):
         def request(path, key, data=None):

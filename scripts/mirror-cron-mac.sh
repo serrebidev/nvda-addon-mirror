@@ -15,6 +15,8 @@
 #   MIRROR_ENV_FILE     file with VT_API_KEY etc (default ~/.config/nvda-addon-mirror/env)
 set -u
 export PATH="/opt/homebrew/bin:/opt/homebrew/opt/util-linux/bin:/usr/local/bin:$HOME/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+# Voice downloads and ClamAV scans run only where this names clamdscan.
+export MIRROR_CLAMDSCAN="${MIRROR_CLAMDSCAN:-/opt/homebrew/bin/clamdscan}"
 
 REPO_DIR="${MIRROR_REPO_DIR:-$HOME/nvda-addon-mirror}"
 DEPLOY_HOST="${MIRROR_DEPLOY_HOST:-root@100.103.9.33}"
@@ -91,7 +93,7 @@ fi
 log "running tests"
 # Tests never see production secrets: a test that reaches for VT_API_KEY
 # would spend the real VirusTotal quota.
-if ! env -u VT_API_KEY -u MIRROR_VT_CALLS_PER_BUILD python3 -W error -m unittest discover -s tests; then
+if ! env -u VT_API_KEY -u MIRROR_VT_CALLS_PER_BUILD -u MIRROR_CLAMDSCAN python3 -W error -m unittest discover -s tests; then
     log "TESTS FAILED; keeping the last deployed site"
     exit 1
 fi
