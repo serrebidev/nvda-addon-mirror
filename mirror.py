@@ -5074,13 +5074,11 @@ def _build_voices_html(records, waiting=0):
 <body>
 <h1>Voice packs and speech models</h1>
 <p>{len(records)} voices and speech models from
-<a href="https://nvda-addons.ru/">nvda-addons.ru</a>, each scanned by
-VirusTotal, or by ClamAV while VirusTotal's daily quota is spent. {waiting}
-more appear once they have been scanned, English voices first. They are not in the
-Add-on Store list. Each link downloads the add-on file from nvda.ru; open it
-to install it in NVDA. In NVDA, the Voice packs tab of the Add-on Store lists
-the same voices and installs them. <a href="index.html">Back to the mirror
-home page</a></p>
+<a href="https://nvda-addons.ru/">nvda-addons.ru</a>, each scanned by ClamAV
+or VirusTotal. {waiting} more appear as they are scanned, English first.
+In NVDA, install and update them from the Voice packs tab of the
+<a href="index.html">Serrebi Add-on Store</a>; each link here downloads the
+file from nvda.ru.</p>
 <p><label for="filter">Filter voices</label>:
 <input id="filter" type="search" size="40" autocomplete="off">
 <span id="count" role="status" aria-live="polite"></span></p>
@@ -7029,58 +7027,54 @@ browsing; they are not available in the mirror's add-on store data.
 """
 
 
+def _readable_time(iso):
+    """'2026-12-01T22:06:39+00:00' -> '1 December 2026 at 22:06 UTC'."""
+    try:
+        when = datetime.fromisoformat(iso).astimezone(timezone.utc)
+    except (TypeError, ValueError):
+        return iso or ""
+    return f"{when.day} {when:%B %Y} at {when:%H:%M} UTC"
+
+
 def _build_index_html(stats, rejected, site_base_url):
-    """Home page: helper download, mirror setup steps, catalog links."""
+    """Home page: what the mirror is, how to use it, where to browse."""
     accepted = stats.get("accepted", 0)
-    generated = stats.get("generated_at", "")
-    helper_version = latest_helper_version()
+    helper = stats.get("helper") or {}
+    helper_version = helper.get("version") or latest_helper_version()
+    helper_url = helper.get("url") or helper_download_url(helper_version)
     return (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
         "<meta name='viewport' content='width=device-width, initial-scale=1'>"
         "<title>NVDA Add-on Store Mirror</title></head><body>"
         "<h1>NVDA Add-on Store Mirror</h1>"
-        f"<p>One store with {accepted} add-ons: the official NV Access store "
-        "plus community add-ons, all inside NVDA's own Add-on Store.</p>"
-        "<p>Sources: the "
-        "<a href='https://github.com/nvaccess/addon-datastore'>official store</a>, "
-        "author releases on GitHub and Forgejo, "
+        f"<p>{accepted} add-ons in NVDA's own Add-on Store: the "
+        "<a href='https://github.com/nvaccess/addon-datastore'>official store</a> "
+        "plus authors' GitHub and Forgejo releases, "
         "<a href='https://bestmidi.com/addons/'>bestmidi</a>, "
         "<a href='https://nvda-addons.ru/'>nvda-addons.ru</a> and "
-        "<a href='https://nvda.es/'>nvda.es</a>.</p>"
-        f"<p>Built {generated}. Refreshes every 30 minutes.</p>"
-        "<h2>Get the helper add-on</h2>"
-        f"<p><a href='{helper_download_url(helper_version)}'>Download "
-        f"addonStoreMirror {helper_version}</a>. Install it and NVDA uses "
-        "this mirror. "
-        "Disable it and NVDA goes back to the official store. Needs NVDA "
-        f"2025.1 or newer. Other versions are on the "
-        f"<a href='{HELPER_RELEASES_URL}'>releases page</a>.</p>"
-        "<h2>Point NVDA at this mirror</h2>"
-        "<ol>"
-        "<li><strong>Install the helper add-on</strong> (best way). Done.</li>"
-        "<li><strong>Or edit nvda.ini</strong>, then restart NVDA:"
-        "<pre>[addonStore]\n"
-        f"baseServerURL = {site_base_url}</pre></li>"
-        "<li><strong>Or use NVDA's own setting</strong>: NVDA menu, "
-        "Preferences, Settings, Add-on Store, Mirror server, Change, paste "
-        f"<code>{site_base_url}</code>, then OK. Needs NVDA 2025.1 or newer.</li>"
-        "</ol>"
-        "<h2>Browse without NVDA</h2>"
-        "<p><a href='store.html'>Browse the full catalog</a>: search and "
-        "download links, right in your browser.</p>"
-        "<h2>Data files</h2>"
+        "<a href='https://nvda.es/'>nvda.es</a>. Updated every half hour, "
+        f"last on {_readable_time(stats.get('generated_at', ''))}.</p>"
+        "<h2>Install</h2>"
+        f"<p><a href='{_esc(helper_url)}'>Download the Serrebi Add-on Store "
+        f"{_esc(helper_version)}</a>, open it, and restart NVDA. Needs NVDA "
+        "2025.1 or newer. It adds a Voice packs tab, Favourites, a Source "
+        "column and more. Disable it to go back to the official store. "
+        f"<a href='{HELPER_RELEASES_URL}'>Other versions</a>.</p>"
+        "<p>Without it: NVDA menu, Preferences, Settings, Add-on Store, Mirror "
+        f"server, Change, and enter <code>{_esc(site_base_url)}</code>. Voice "
+        "packs need the add-on.</p>"
+        "<h2>Browse</h2>"
         "<ul>"
-        "<li><a href='addons.json'>addons.json</a>: the full catalog, in English.</li>"
+        "<li><a href='store.html'>All add-ons</a>, with search and download links.</li>"
         "<li><a href='voices.html'>Voice packs and speech models</a> from "
-        "nvda-addons.ru, kept out of the store list (also <a href='voices.json'>"
-        "voices.json</a>).</li>"
-        "<li><a href='stats.json'>stats.json</a>: build counts and NVDA versions.</li>"
-        "<li><a href='cacheHash.json'>cacheHash.json</a>: one hash for the whole catalog.</li>"
-        f"<li><a href='rejected.html'>{len(rejected)} add-ons that did not "
-        "pass the checks</a>, with the reason for each.</li>"
+        "nvda-addons.ru.</li>"
+        f"<li><a href='rejected.html'>{len(rejected)} add-ons left out</a>, "
+        "and why.</li>"
         "</ul>"
-        "<p>Community add-ons are not tested. Install at your own risk. "
-        "Official store add-ons show VirusTotal scan results.</p>"
+        "<h2>Safety</h2>"
+        "<p>Files the official store did not scan are checked by VirusTotal, "
+        "and voice packs by ClamAV as well. A flagged file is removed. "
+        "Community add-ons are not reviewed by NV Access.</p>"
         "</body></html>"
     )
 
@@ -7300,7 +7294,7 @@ def _build_store_html(stats):
 </html>
 """
     return template.replace("__ACCEPTED__", str(stats.get("accepted", 0))).replace(
-        "__GENERATED_AT__", str(stats.get("generated_at", ""))
+        "__GENERATED_AT__", _readable_time(stats.get("generated_at", ""))
     )
 
 
@@ -7750,7 +7744,9 @@ def main():
     for e in all_entries:
         reason = reject_reason(e)
         if reason and reason.startswith("voice/"):
+            # Offered on the helper's Voice packs tab, so not a rejection.
             voice_entries.append(e)
+            continue
         if reason:
             rejected.append({"addonId": e.get("name"), "source": e.get("source"),
                              "reason": reason})
@@ -8142,7 +8138,12 @@ def main():
         hasher.update(f"\x00{addon_id}:{sorted(langs)}".encode())
     cache_hash = hasher.hexdigest()
 
+    # The home page offers exactly the helper the store lists.
+    helper_row = next((o for o in output if o["addonId"] == "addonStoreMirror"
+                       and o["channel"] == "stable"), None)
     stats = {
+        "helper": ({"version": helper_row["addonVersionName"], "url": helper_row["URL"]}
+                   if helper_row else None),
         "accepted": len(output),
         "rejected": len(rejected),
         "generated_at": datetime.now(timezone.utc).isoformat(),
