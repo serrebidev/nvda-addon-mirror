@@ -104,6 +104,42 @@ class BrowsingTests(unittest.TestCase):
         self.assertEqual([], self.module._getSetting("columnOrder"))
         self.assertEqual(["status"], self.module._getSetting("hiddenColumns"))
 
+    def test_include_incompatible_update_checks_only_the_updatable_tab(self):
+        class Check:
+            def __init__(self):
+                self.value = False
+
+            def SetValue(self, value):
+                self.value = value
+
+        check = Check()
+        store = types.SimpleNamespace(_filterIncludeIncompatible=False,
+                                      _filteredStatusKey=types.SimpleNamespace(name="UPDATE"))
+        dialog = types.SimpleNamespace(_storeVM=store, includeIncompatibleCtrl=check)
+        self.assertFalse(self.module._getSetting("includeIncompatibleUpdate"))
+        self.module._forceIncompatibleUpdate(dialog)
+        self.assertFalse(store._filterIncludeIncompatible)
+        self.assertFalse(check.value)
+        self.config.conf["serrebiStore"]["includeIncompatibleUpdate"] = True
+        self.module._forceIncompatibleUpdate(dialog)
+        self.assertTrue(store._filterIncludeIncompatible)
+        self.assertTrue(check.value)
+        # A manual uncheck on the Updatable tab is re-checked by the same guard.
+        check.value = False
+        store._filterIncludeIncompatible = False
+        self.module._forceIncompatibleUpdate(dialog)
+        self.assertTrue(store._filterIncludeIncompatible)
+        self.assertTrue(check.value)
+        # Other tabs are untouched.
+        store._filteredStatusKey = types.SimpleNamespace(name="AVAILABLE")
+        store._filterIncludeIncompatible = False
+        check.value = False
+        self.module._forceIncompatibleUpdate(dialog)
+        self.assertFalse(store._filterIncludeIncompatible)
+        self.assertFalse(check.value)
+        self.config.conf["serrebiStore"]["includeIncompatibleUpdate"] = "yes"
+        self.assertFalse(self.module._getSetting("includeIncompatibleUpdate"))
+
     def test_source_identity_unknown_and_unicode(self):
         self.assertEqual(self.module._UNKNOWN_SOURCE, self.module._sourceKey(types.SimpleNamespace()))
         model = types.SimpleNamespace(_serrebiStoreSource=" Éditions 中文 ")
@@ -498,10 +534,11 @@ class BrowsingTests(unittest.TestCase):
                 for button in (external, source, web, settings)
             ]
             order = [
-                dialog.addonListTabs, dialog.searchFilterCtrl, dialog._serrebiSearchScopeCtrl,
+                dialog.addonListTabs, dialog.columnFilterCtrl, dialog.channelFilterCtrl,
+                dialog.includeIncompatibleCtrl, dialog.enabledFilterCtrl, exclude,
+                dialog.searchFilterCtrl, dialog._serrebiSearchScopeCtrl,
                 dialog.addonListView, details.descriptionTextCtrl, details.actionsButton,
-                details.otherDetailsTextCtrl, dialog.columnFilterCtrl, dialog.channelFilterCtrl,
-                dialog.includeIncompatibleCtrl, dialog.enabledFilterCtrl, exclude, external,
+                details.otherDetailsTextCtrl, external,
                 source, web, settings, closeButton,
             ]
             focus = dialog.addonListTabs
@@ -537,7 +574,7 @@ class BrowsingTests(unittest.TestCase):
             focus = dialog.addonListView
             evt.ShiftDown.return_value = False
             onKey(evt)
-            self.assertIs(dialog.columnFilterCtrl, focus)
+            self.assertIs(external, focus)
             evt.ShiftDown.return_value = True
             onKey(evt)
             self.assertIs(dialog.addonListView, focus)

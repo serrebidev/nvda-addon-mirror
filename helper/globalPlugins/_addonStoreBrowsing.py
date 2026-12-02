@@ -19,6 +19,7 @@ _SPEC = {
 	"browseAcrossRestarts": "boolean(default=False)",
 	"rememberTab": "boolean(default=False)",
 	"rememberPosition": "boolean(default=False)",
+	"includeIncompatibleUpdate": "boolean(default=False)",
 	"browseState": "string(default='{}')",
 	"columnOrder": "string_list(default=list())",
 	"hiddenColumns": "string_list(default=list())",
@@ -36,7 +37,8 @@ def _isSecure() -> bool:
 def _getSetting(name: str) -> Any:
 	defaults = {
 		"browseMemory": "default", "browseAcrossRestarts": False,
-		"rememberTab": False, "rememberPosition": False, "browseState": "{}",
+		"rememberTab": False, "rememberPosition": False,
+		"includeIncompatibleUpdate": False, "browseState": "{}",
 		"columnOrder": [], "hiddenColumns": [],
 	}
 	try:
@@ -45,7 +47,7 @@ def _getSetting(name: str) -> Any:
 		return defaults[name]
 	if name == "browseMemory":
 		return value if value in _MEMORY_MODES else defaults[name]
-	if name in ("browseAcrossRestarts", "rememberTab", "rememberPosition"):
+	if name in ("browseAcrossRestarts", "rememberTab", "rememberPosition", "includeIncompatibleUpdate"):
 		return value if isinstance(value, bool) else defaults[name]
 	if name == "browseState":
 		return value if isinstance(value, str) else defaults[name]
@@ -170,6 +172,18 @@ def _tabName(dialog: Any) -> str:
 	return logical() if callable(logical) else dialog._storeVM._filteredStatusKey.name
 
 
+def _forceIncompatibleUpdate(dialog: Any) -> None:
+	"""Check "Include incompatible" on the Updatable tab when the setting asks for it."""
+	if not _getSetting("includeIncompatibleUpdate") or _tabName(dialog) != "UPDATE":
+		return
+	store = dialog._storeVM
+	control = getattr(dialog, "includeIncompatibleCtrl", None)
+	if control is None:
+		return
+	store._filterIncludeIncompatible = True
+	control.SetValue(True)
+
+
 class SourceFilterDialog(wx.Dialog):
 	def __init__(self, parent: Any, viewModel: Any):
 		# Translators: Dialog for filtering the add-on list by source and download-count availability.
@@ -212,20 +226,23 @@ def _tabThroughStore(dialog, event):
 		return
 	# On Windows, notebook and nested panel navigation can use native HWND
 	# order instead of wx's child list. Use the same sequence in both directions.
+	# Filters come before the list: sort, channel and compatibility are set
+	# first, then the list that follows them is read. The search choice keeps
+	# Search before it and the list after it, one keystroke each way.
 	details = getattr(dialog, "addonDetailsView", None)
 	stops = [
 		dialog.addonListTabs,
+		dialog.columnFilterCtrl,
+		dialog.channelFilterCtrl,
+		dialog.includeIncompatibleCtrl,
+		dialog.enabledFilterCtrl,
+		getattr(dialog, "_serrebiExcludeUnknownCtrl", None),
 		dialog.searchFilterCtrl,
 		getattr(dialog, "_serrebiSearchScopeCtrl", None),
 		dialog.addonListView,
 		getattr(details, "descriptionTextCtrl", None),
 		getattr(details, "actionsButton", None),
 		getattr(details, "otherDetailsTextCtrl", None),
-		dialog.columnFilterCtrl,
-		dialog.channelFilterCtrl,
-		dialog.includeIncompatibleCtrl,
-		dialog.enabledFilterCtrl,
-		getattr(dialog, "_serrebiExcludeUnknownCtrl", None),
 	]
 	footer = dialog.externalInstallButton.GetContainingSizer()
 	stops.extend(item.GetWindow() for item in footer.GetChildren())
@@ -397,6 +414,7 @@ def enable(plugin: Any, settingsPanel: Any) -> None:
 			syncSort = getattr(dialog, "_serrebiSyncSortChoice", None)
 			if callable(syncSort):
 				syncSort()
+			_forceIncompatibleUpdate(dialog)
 			refresh()
 			if _getSetting("rememberPosition"):
 				if tab not in ("AVAILABLE", "UPDATE"):
@@ -449,6 +467,7 @@ def enable(plugin: Any, settingsPanel: Any) -> None:
 		originalInit(dialog, *args, **kwargs)
 		addStoreButtons(dialog)
 		addExcludeUnknown(dialog)
+		_forceIncompatibleUpdate(dialog)
 		if getattr(dialog, "addonListTabs", None) is not None:
 			def navigate(event):
 				current = dialogRef()
@@ -524,6 +543,12 @@ def enable(plugin: Any, settingsPanel: Any) -> None:
 			save(dialog)
 			return result
 		return wrapper
+
+	def incompatibleChange(dialog, evt):
+		# "Always include" means the box cannot be turned off on the Updatable
+		# tab while the setting is on; re-check it before the native handler reads it.
+		_forceIncompatibleUpdate(dialog)
+		return announceAfter(saveAfter(originalIncompatibleChange))(dialog, evt)
 
 	def saveBeforeClose(dialog, evt):
 		# This is bound by SettingsDialog during construction.  Saving here keeps
@@ -747,6 +772,8 @@ def enable(plugin: Any, settingsPanel: Any) -> None:
 			("rememberTab", _("Remember the last &tab")),
 			# Translators: Restore the selected add-on by its stable identifier.
 			("rememberPosition", _("Remember the selected add-on &position")),
+			# Translators: Keep Include incompatible add-ons checked on the Updatable tab.
+			("includeIncompatibleUpdate", _("Always &include incompatible add-ons on the Updatable tab")),
 		):
 			check = wx.CheckBox(panel, label=label)
 			check.SetValue(bool(_getSetting(key)))
@@ -855,7 +882,7 @@ def enable(plugin: Any, settingsPanel: Any) -> None:
 			(dialogClass, "onColumnFilterChange", announceAfter(saveAfter(originalColumnChange))),
 			(dialogClass, "onChannelFilterChange", announceAfter(saveAfter(originalChannelChange))),
 			(dialogClass, "onEnabledFilterChange", announceAfter(saveAfter(originalEnabledChange))),
-			(dialogClass, "onIncompatibleFilterChange", announceAfter(saveAfter(originalIncompatibleChange))),
+			(dialogClass, "onIncompatibleFilterChange", incompatibleChange),
 			# No announcement per keystroke here: search text changes dozens of
 			# times while typing, and a count after every character would drown
 			# the user. The discrete filter changes above announce once each.
