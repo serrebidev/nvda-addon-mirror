@@ -2,6 +2,7 @@
 
 import importlib
 import json
+import re
 import weakref
 from typing import Any
 
@@ -127,6 +128,7 @@ def _snapshot(dialog: Any) -> dict:
 		"sources": sorted(vm._serrebiSources) if getattr(vm, "_serrebiSources", None) is not None else None,
 		"downloadsOnly": getattr(vm, "_serrebiDownloadsOnly", False),
 		"excludeUnknown": getattr(vm, "_serrebiExcludeUnknown", False),
+		"dates": dict(getattr(vm, "_serrebiDates", {})),
 		"selected": selected,
 		"dateSort": getattr(vm, "_serrebiDateSort", None),
 		"publicationSort": getattr(vm, "_serrebiFirstPublishedSort", None),
@@ -148,6 +150,52 @@ def _sortValueUnknown(vm: Any, item: Any) -> bool:
 	if key in ("displayName", "searchRank"):
 		return False
 	return _unknownSortText(vm._getAddonFieldText(item, vm._sortByModelField))
+
+
+#: Date filters, in Tab order.
+_DATE_FILTERS = ("firstPublished", "lastUpdated")
+
+
+def _dateBound(text: str, end: bool = False) -> tuple[int, int] | None:
+	"""(year, month) of "yyyy" or "yyyy/mm"; None when empty, ValueError otherwise."""
+	text = text.strip()
+	if not text:
+		return None
+	match = re.fullmatch(r"(\d{4})(?:[/-](\d{1,2}))?", text)
+	month = int(match[2]) if match and match[2] else (12 if end else 1)
+	if not match or not 1 <= month <= 12:
+		raise ValueError(text)
+	return int(match[1]), month
+
+
+def _validDates(value: Any) -> dict:
+	"""The {filter: [from, to]} entries that can be applied."""
+	result = {}
+	for key in _DATE_FILTERS:
+		pair = value.get(key) if isinstance(value, dict) else None
+		if not isinstance(pair, (list, tuple)) or len(pair) != 2 or not all(isinstance(text, str) for text in pair):
+			continue
+		try:
+			_dateBound(pair[0]), _dateBound(pair[1], True)
+		except ValueError:
+			continue
+		result[key] = list(pair)
+	return result
+
+
+def _inDateRange(model: Any, key: str, first: tuple | None, last: tuple | None) -> bool:
+	"""True when the date the column shows is known and within the months given."""
+	from datetime import datetime
+	from ._addonStoreChangelogs import publicationTime, updatedTime
+	stamp = (publicationTime if key == "firstPublished" else updatedTime)(model)
+	if not stamp:
+		return False
+	try:
+		date = datetime.fromtimestamp(stamp / 1000)
+	except (ValueError, OverflowError, OSError):
+		return False
+	month = (date.year, date.month)
+	return (first is None or month >= first) and (last is None or month <= last)
 
 
 def _parentSizer(sizer: Any, target: Any):
@@ -237,6 +285,7 @@ def _tabThroughStore(dialog, event):
 		dialog.includeIncompatibleCtrl,
 		dialog.enabledFilterCtrl,
 		getattr(dialog, "_serrebiExcludeUnknownCtrl", None),
+		*(control for controls in getattr(dialog, "_serrebiDateCtrls", {}).values() for control in controls),
 		dialog.searchFilterCtrl,
 		getattr(dialog, "_serrebiSearchScopeCtrl", None),
 		dialog.addonListView,
@@ -368,6 +417,7 @@ def enable(plugin: Any, settingsPanel: Any) -> None:
 				vm._serrebiExcludeUnknown = state.get("excludeUnknown") is True
 				if getattr(dialog, "_serrebiExcludeUnknownCtrl", None):
 					dialog._serrebiExcludeUnknownCtrl.SetValue(vm._serrebiExcludeUnknown)
+				vm._serrebiDates = _validDates(state.get("dates"))
 				text = state.get("search", "")
 				text = text if isinstance(text, str) else ""
 				dialog.searchFilterCtrl.ChangeValue(text)
@@ -415,6 +465,7 @@ def enable(plugin: Any, settingsPanel: Any) -> None:
 			if callable(syncSort):
 				syncSort()
 			_forceIncompatibleUpdate(dialog)
+			syncDates(dialog)
 			refresh()
 			if _getSetting("rememberPosition"):
 				if tab not in ("AVAILABLE", "UPDATE"):
@@ -467,6 +518,7 @@ def enable(plugin: Any, settingsPanel: Any) -> None:
 		originalInit(dialog, *args, **kwargs)
 		addStoreButtons(dialog)
 		addExcludeUnknown(dialog)
+		addDateFilters(dialog)
 		_forceIncompatibleUpdate(dialog)
 		if getattr(dialog, "addonListTabs", None) is not None:
 			def navigate(event):
@@ -484,8 +536,17 @@ def enable(plugin: Any, settingsPanel: Any) -> None:
 			save(dialog)
 		dialog._storeVM.listVM._serrebiSources = None
 		dialog._storeVM.listVM._serrebiDownloadsOnly = False
+		dialog._storeVM.listVM._serrebiDates = {}
 		dialog._storeVM.listVM._serrebiPendingSelection = None
 		store = dialog._storeVM
+		# Core looks the current sort up in the next tab's fields and raises
+		# ValueError when that tab hides it, as Available hides Install date.
+		target = getattr(dialog, "_statusFilterKey", None)
+		for name, reverse in (("_sortByModelField", "_reverseSort"), ("_prevSortByModelField", "_prevReverseSort")):
+			field = getattr(store.listVM, name, None)
+			if getattr(field, "name", None) != "searchRank" and target in getattr(field, "hideStatuses", ()):
+				setattr(store.listVM, name, listModule.AddonListField.displayName)
+				setattr(store.listVM, reverse, False)
 		refresh = store.refresh
 		missing = object()
 		ownRefresh = getattr(store, "__dict__", {}).get("refresh", missing)
@@ -517,15 +578,16 @@ def enable(plugin: Any, settingsPanel: Any) -> None:
 			detailsVM.listItem = store.listVM.getSelection()
 			details._refresh()
 
-	def announceCount(dialog):
+	def announceCount(dialog, reloads=True):
 		if _isSecure() or getattr(dialog, "_serrebiRestoring", False):
 			return
 		try:
 			# Every wrapped handler calls store.refresh(). Speaking now would say
 			# "No add-ons" while Available or Updatable is still loading; the
 			# shared announcer waits for that background load to finish.
+			# Filters of the loaded list pass reloads=False: no load follows.
 			from ._addonStoreCustomization import announceCount as announceShared
-			announceShared(dialog._storeVM, reloads=True)
+			announceShared(dialog._storeVM, reloads=reloads)
 		except Exception:
 			# Announcement must never block filtering.
 			pass
@@ -602,6 +664,9 @@ def enable(plugin: Any, settingsPanel: Any) -> None:
 		]
 		if getattr(vm, "_serrebiExcludeUnknown", False):
 			matching = [addonId for addonId in matching if not _sortValueUnknown(vm, addons[addonId])]
+		for key, (first, last) in getattr(vm, "_serrebiDates", {}).items():
+			first, last = _dateBound(first), _dateBound(last, True)
+			matching = [addonId for addonId in matching if _inDateRange(addons[addonId].model, key, first, last)]
 		if getattr(vm, "_serrebiDownloadsOnly", False) and not (vm._filterString or "").strip():
 			from ._addonStoreChangelogs import downloadCount
 			return [addonId for addonId in matching if downloadCount(addons[addonId].model) is not None]
@@ -712,9 +777,139 @@ def enable(plugin: Any, settingsPanel: Any) -> None:
 			vm._serrebiPendingSelection = None
 			vm.applyFilter(vm._filterString or "")
 			save(dialog)
-			announceCount(dialog)
+			announceCount(dialog, reloads=False)
 		box.Bind(wx.EVT_CHECKBOX, toggle)
 		dialog.Layout()
+
+	def syncDates(dialog):
+		"""Show the date filters that the list applies."""
+		ranges = getattr(dialog._storeVM.listVM, "_serrebiDates", {})
+		for key, (box, *fields) in getattr(dialog, "_serrebiDateCtrls", {}).items():
+			box.SetValue(key in ranges)
+			for field, text in zip(fields, ranges.get(key, ("", ""))):
+				field.ChangeValue(text)
+			showDates(dialog, key)
+
+	def showDates(dialog, key):
+		box, *fields = dialog._serrebiDateCtrls[key]
+		for window in (*dialog._serrebiDateLabels[key], *fields):
+			window.Show(box.IsChecked())
+		dialog.Layout()
+
+	def setDates(dialog, key, texts):
+		vm = dialog._storeVM.listVM
+		ranges = {name: value for name, value in getattr(vm, "_serrebiDates", {}).items() if name != key}
+		if texts is not None:
+			ranges[key] = texts
+		vm._serrebiDates = ranges
+		vm._serrebiPendingSelection = None
+		vm.applyFilter(vm._filterString or "")
+		save(dialog)
+		announceCount(dialog, reloads=False)
+
+	def toggleDates(dialog, key):
+		box, *fields = dialog._serrebiDateCtrls[key]
+		texts = None
+		if box.IsChecked():
+			# Dates typed before the box was unchecked come back with it.
+			texts = _validDates({key: [field.GetValue().strip() for field in fields]}).get(key, ["", ""])
+			for field, text in zip(fields, texts):
+				field.ChangeValue(text)
+		showDates(dialog, key)
+		setDates(dialog, key, texts)
+
+	def applyDates(dialog, key, entered):
+		"""Apply typed dates: on Enter always, on leaving a field when they changed."""
+		box, *fields = dialog._serrebiDateCtrls[key]
+		# A tab change moves the focus while the next tab's filters are restored.
+		if not box.IsChecked() or getattr(dialog, "_serrebiRestoring", False):
+			return
+		texts = [field.GetValue().strip() for field in fields]
+		if key not in _validDates({key: texts}):
+			import ui
+			# Translators: Spoken when a date filter field holds something else.
+			wx.CallAfter(ui.message, _("Type the date as yyyy or yyyy/mm, such as 2026 or 2026/03"))
+		elif entered or getattr(dialog._storeVM.listVM, "_serrebiDates", {}).get(key) != texts:
+			setDates(dialog, key, texts)
+
+	def addDateFilters(dialog):
+		incompatible = getattr(dialog, "includeIncompatibleCtrl", None)
+		line = incompatible.GetContainingSizer() if incompatible is not None else None
+		root = dialog.GetSizer() if line is not None else None
+		found = _parentSizer(root, line) if root is not None else None
+		if found is None:
+			return
+		column, index = found
+		# Below the filter line and the exclude-unknown row, above Search.
+		index += 2
+		parent = incompatible.GetParent()
+		dialog._serrebiDateCtrls, dialog._serrebiDateLabels = {}, {}
+		dialogRef = weakref.ref(dialog)
+
+		def bind(key, box, fields):
+			def current():
+				dialog = dialogRef()
+				return dialog if dialog is not None and dialog and not dialog.IsBeingDeleted() else None
+
+			def toggled(evt):
+				dialog = current()
+				if dialog is not None:
+					toggleDates(dialog, key)
+
+			def onKey(evt):
+				dialog = current()
+				if dialog is not None and evt.GetKeyCode() in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER):
+					# Not skipped: Enter must not press the dialog's default button.
+					applyDates(dialog, key, True)
+				else:
+					evt.Skip()
+
+			def left(evt):
+				evt.Skip()
+				dialog = current()
+				if dialog is not None:
+					applyDates(dialog, key, False)
+
+			box.Bind(wx.EVT_CHECKBOX, toggled)
+			for field in fields:
+				field.Bind(wx.EVT_CHAR_HOOK, onKey)
+				field.Bind(wx.EVT_KILL_FOCUS, left)
+
+		for key, boxLabel, fieldLabels in (
+			# Translators: Store checkbox that shows the two date fields named after it.
+			("firstPublished", _("Filter by first &published"), (
+				# Translators: Date field; the format must stay yyyy or yyyy/mm.
+				_("Published from, yyyy or yyyy/mm:"),
+				# Translators: Date field; the format must stay yyyy or yyyy/mm.
+				_("Published to, yyyy or yyyy/mm:"),
+			)),
+			# Translators: Store checkbox that shows the two date fields named after it.
+			("lastUpdated", _("Filter by &last updated"), (
+				# Translators: Date field; the format must stay yyyy or yyyy/mm.
+				_("Updated from, yyyy or yyyy/mm:"),
+				# Translators: Date field; the format must stay yyyy or yyyy/mm.
+				_("Updated to, yyyy or yyyy/mm:"),
+			)),
+		):
+			box = wx.CheckBox(parent, label=boxLabel)
+			column.Insert(index, box, flag=wx.TOP, border=5)
+			labels, fields = [], []
+			for offset, text in enumerate(fieldLabels, 1):
+				# One field per row: a wider row would squeeze the details pane.
+				# Windows names a field after the label created just before it.
+				label = wx.StaticText(parent, label=text)
+				field = wx.TextCtrl(parent)
+				row = wx.BoxSizer(wx.HORIZONTAL)
+				row.Add(label, flag=wx.ALIGN_CENTER_VERTICAL)
+				row.Add(field, flag=wx.LEFT, border=5)
+				column.Insert(index + offset, row, flag=wx.TOP, border=5)
+				labels.append(label)
+				fields.append(field)
+			index += 3
+			dialog._serrebiDateCtrls[key] = (box, *fields)
+			dialog._serrebiDateLabels[key] = labels
+			bind(key, box, fields)
+		syncDates(dialog)
 
 	def addStoreButtons(dialog):
 		externalInstall = getattr(dialog, "externalInstallButton", None)

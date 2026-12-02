@@ -522,6 +522,8 @@ class StoreCustomizationIntegrationTests(unittest.TestCase):
         self.assertEqual(1, dialog.tabChanges)
         self.assertTrue(dialog.addonListView.focused)
         self.assertIs(_StatusKey.AVAILABLE, dialog._storeVM._filteredStatusKey)
+        # Focus ends where it began, on the list, so NVDA says nothing by itself.
+        self.assertEqual("Available", sys.modules["ui"].messages[-1])
 
     def test_favourites_keep_native_catalogue_rows_and_add_only_missing_installed_rows(self):
         self.config.conf["serrebiStore"]["favourites"] = ["Alpha", "missing"]

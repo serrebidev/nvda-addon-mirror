@@ -54,6 +54,28 @@ class BrowsingTests(unittest.TestCase):
 
         wx.CheckBox = CheckBox
         wx.EVT_CHECKBOX = object()
+        wx.EVT_KILL_FOCUS = object()
+        wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER = 13, 370
+        wx.HORIZONTAL = 4
+        wx.BoxSizer = mock.Mock()
+
+        class TextCtrl:
+            def __init__(self, parent, label=""):
+                self.label, self.text, self.handlers = label, "", {}
+
+            def Bind(self, event, handler):
+                self.handlers[event] = handler
+
+            def GetValue(self):
+                return self.text
+
+            def ChangeValue(self, text):
+                self.text = text
+
+            def Show(self, show):
+                self.shown = show
+
+        wx.TextCtrl = wx.StaticText = TextCtrl
         wx.ALIGN_CENTER_VERTICAL = 2
         wx.TOP = 4
         handler = types.ModuleType("addonHandler")
@@ -522,8 +544,14 @@ class BrowsingTests(unittest.TestCase):
             self.assertEqual("E&xclude add-ons with unknown sort value", exclude.label)
             # Its own row under the filter line, never inside it: a wider line
             # squeezes the details pane beside the list.
-            self.assertIs(exclude, filters.Insert.call_args.args[1])
-            self.assertEqual(1, filters.Insert.call_args.args[0])
+            self.assertEqual((1, exclude), filters.Insert.call_args_list[0].args)
+            # Then, in order, each date checkbox with a row for each of its fields.
+            self.assertEqual([2, 3, 4, 5, 6, 7], [call.args[0] for call in filters.Insert.call_args_list[1:]])
+            dates = [control for controls in dialog._serrebiDateCtrls.values() for control in controls]
+            self.assertEqual(6, len(dates))
+            for box, *fields in dialog._serrebiDateCtrls.values():
+                self.assertFalse(box.IsChecked())
+                self.assertEqual([False, False], [field.shown for field in fields])
             line.Insert.assert_not_called()
             self.assertIs(dialog.enabledFilterCtrl, exclude.after)
             self.assertEqual("Filter so&urces and downloads...", source.label)
@@ -535,7 +563,7 @@ class BrowsingTests(unittest.TestCase):
             ]
             order = [
                 dialog.addonListTabs, dialog.columnFilterCtrl, dialog.channelFilterCtrl,
-                dialog.includeIncompatibleCtrl, dialog.enabledFilterCtrl, exclude,
+                dialog.includeIncompatibleCtrl, dialog.enabledFilterCtrl, exclude, *dates,
                 dialog.searchFilterCtrl, dialog._serrebiSearchScopeCtrl,
                 dialog.addonListView, details.descriptionTextCtrl, details.actionsButton,
                 details.otherDetailsTextCtrl, external,
@@ -634,6 +662,41 @@ class BrowsingTests(unittest.TestCase):
             dialog._storeVM = store
             dialog.onListTabPageChange(None)
             self.assertEqual(["refresh"], calls)
+
+    def test_sort_the_next_tab_lacks_falls_back_to_name(self):
+        # NVDA indexes the current sort in the next tab's fields. Install date is
+        # not one of Available's: the ValueError left the old list showing, and
+        # the recorded traceback kept the closed Store alive, so it never reopened.
+        modules, plugin, Dialog, ListVM, Settings, Field, Channel, Enabled, Action = self._makeAdapter()
+        self.config.conf["serrebiStore"].update({"browseMemory": "default", "rememberPosition": False})
+        installDate = types.SimpleNamespace(name="installDate", hideStatuses=frozenset({"AVAILABLE"}))
+
+        def nativeTabChange(dialog, evt):
+            vm = dialog._storeVM.listVM
+            for field in (vm._prevSortByModelField, vm._sortByModelField):
+                if dialog._statusFilterKey in getattr(field, "hideStatuses", ()):
+                    raise ValueError("%r is not in list" % field)
+
+        Dialog.onListTabPageChange = nativeTabChange
+        with mock.patch.dict(sys.modules, modules):
+            self.module.enable(plugin, Settings)
+            for target, expected in (
+                ("AVAILABLE", (Field.displayName, False)), ("INSTALLED", (installDate, True)),
+            ):
+                vm = ListVM()
+                vm._addonsFilteredOrdered = []
+                vm._addons = {}
+                vm.updated = Action()
+                vm._sortByModelField = vm._prevSortByModelField = installDate
+                vm._reverseSort = vm._prevReverseSort = True
+                dialog = object.__new__(Dialog)
+                dialog._statusFilterKey = target
+                dialog._storeVM = types.SimpleNamespace(
+                    listVM=vm, _filteredStatusKey=types.SimpleNamespace(name=target), refresh=lambda: None,
+                )
+                dialog.onListTabPageChange(None)
+                self.assertEqual(expected, (vm._sortByModelField, vm._reverseSort))
+                self.assertEqual(expected, (vm._prevSortByModelField, vm._prevReverseSort))
 
     def test_tab_change_paints_the_new_selection_into_details_at_once(self):
         modules, plugin, Dialog, ListVM, Settings, Field, Channel, Enabled, Action = self._makeAdapter()
@@ -764,6 +827,57 @@ class BrowsingTests(unittest.TestCase):
             self.assertEqual(["zero"], vm._getFilteredSortedIds())
             vm._filterString = "query"
             self.assertEqual(["unknown", "zero"], vm._getFilteredSortedIds())
+
+    def test_date_text_is_a_year_or_a_year_and_month(self):
+        bound = self.module._dateBound
+        self.assertEqual([(2026, 1), (2026, 12)], [bound("2026"), bound(" 2026 ", True)])
+        for text in ("2026/03", "2026/3", "2026-03"):
+            self.assertEqual([(2026, 3), (2026, 3)], [bound(text), bound(text, True)])
+        self.assertIsNone(bound(" "))
+        for text in ("26", "2026/13", "2026/0", "2026/03/01", "March 2026", "2026/"):
+            with self.assertRaises(ValueError, msg=text):
+                bound(text)
+        self.assertEqual({"lastUpdated": ["2025", ""]}, self.module._validDates({
+            "firstPublished": ["soon", ""], "lastUpdated": ["2025", ""], "other": ["2025", "2025"],
+        }))
+        for broken in (None, [], {"lastUpdated": "2025"}, {"lastUpdated": [2025, 2026]}, {"lastUpdated": ["2025"]}):
+            self.assertEqual({}, self.module._validDates(broken))
+
+    def test_date_filters_combine_and_hide_unknown_dates(self):
+        from datetime import datetime
+        from helper.globalPlugins import _addonStoreChangelogs
+
+        modules, plugin, Dialog, ListVM, Settings, Field, Channel, Enabled, Action = self._makeAdapter()
+        modules["fakepkg._addonStoreChangelogs"] = _addonStoreChangelogs
+        self.module.__package__, self.module.__spec__ = "fakepkg", None
+        stamp = lambda *date: int(datetime(*date).timestamp() * 1000)
+
+        def item(first, updated):
+            return types.SimpleNamespace(model=types.SimpleNamespace(
+                originalPublicationTime=first, submissionTime=updated))
+
+        with mock.patch.dict(sys.modules, modules):
+            self.module.enable(plugin, Settings)
+            vm = ListVM()
+            vm._addons = {
+                "old": item(stamp(2025, 12, 31, 23, 59), stamp(2026, 5, 1)),
+                "january": item(stamp(2026, 1, 1), stamp(2026, 3, 31, 23, 59)),
+                "december": item(stamp(2026, 12, 31, 23, 59), stamp(2026, 12, 31)),
+                "unknown": item(None, None),
+            }
+            vm._addonsFilteredOrdered = list(vm._addons)
+            vm._filterString = None
+            for ranges, expected in (
+                ({}, ["old", "january", "december", "unknown"]),
+                ({"firstPublished": ["", ""]}, ["old", "january", "december"]),
+                ({"firstPublished": ["2026", "2026"]}, ["january", "december"]),
+                ({"firstPublished": ["", "2025"]}, ["old"]),
+                ({"lastUpdated": ["2026/04", ""]}, ["old", "december"]),
+                ({"firstPublished": ["2026", ""], "lastUpdated": ["2026/03", "2026/03"]}, ["january"]),
+                ({"lastUpdated": ["2027", "2026"]}, []),
+            ):
+                vm._serrebiDates = ranges
+                self.assertEqual(expected, vm._getFilteredSortedIds(), ranges)
 
     def test_exclude_unknown_follows_the_active_sort(self):
         from helper.globalPlugins import _addonStoreChangelogs

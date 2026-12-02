@@ -572,6 +572,9 @@ class CustomizationFeature:
 				if index != dialog.addonListTabs.GetSelection():
 					dialog.addonListTabs.ChangeSelection(index)
 					dialog.onListTabPageChange(None)
+				# Focus usually ends on the list it started from, so NVDA is silent.
+				import ui
+				ui.message(self.tabLabel(dialog._serrebiTabNames[index]))
 				dialog.addonListView.SetFocus()
 				return
 		if (key in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER) and wx.Window.FindFocus() is dialog.searchFilterCtrl

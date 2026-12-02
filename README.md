@@ -146,7 +146,7 @@ https://nvda.serrebiradio.com
 Three ways to do this:
 
 1. **Install the helper add-on** — latest build:
-   [Download addonStoreMirror 1.20.0](https://git.serrebiradio.com/serrebi/nvda-addon-mirror/releases/download/v1.20.0/addonStoreMirror-1.20.0.nvda-addon).
+   [Download addonStoreMirror 1.21.0](https://git.serrebiradio.com/serrebi/nvda-addon-mirror/releases/download/v1.21.0/addonStoreMirror-1.21.0.nvda-addon).
    It sets `[addonStore] baseServerURL` to the mirror on startup and restores it
    when disabled — the same mechanism
    [nvdacn/NVDAUpdateMirror](https://github.com/nvdacn/NVDAUpdateMirror) uses.
@@ -249,6 +249,14 @@ before installing.
   First published is the first release proven by the repository's listing.
   For a raw link it is the first commit in the add-on's folder. Otherwise it
   is the repository's creation date, except for forks.
+- **Filter by first published, Filter by last updated.** Two checkboxes before
+  Search. Checking one shows a "from" and a "to" field after it. Type a year
+  (2026) or a year and month (2026/03) and press Enter or leave the field; the
+  number of add-ons is spoken. "To" includes the whole year or month, and an
+  empty field sets no limit. With both checked an add-on must match both.
+  Add-ons without a known date for a checked filter are hidden. To see the most
+  downloaded add-ons first published in 2026, sort by Release file downloads
+  descending and type 2026 in both Published fields.
 - **Copy name and sort.** In the add-on list, press Ctrl+Shift+C or choose
   **Copy name and sort information** from the context menu. It copies the
   name and the value the list is sorted by, one tab-separated line per
