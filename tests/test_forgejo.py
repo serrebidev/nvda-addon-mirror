@@ -159,7 +159,7 @@ class ForgejoOwnersConfigTests(unittest.TestCase):
         owners = mirror._load_forgejo_owners()
         self.assertEqual(["serrebi"], [spec["login"] for spec in owners])
         self.assertEqual(
-            {"NVDARemoteAudioClient", "Reloq-C", "AppleMusicNVDA",
+            {"NVDARemoteAudioClient", "AppleMusicNVDA",
              "logCollector", "signal-desktop-enhancements",
              "nvda-addon-mirror"},
             {repo.split("/", 1)[1] for repo in

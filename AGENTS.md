@@ -74,7 +74,10 @@ which the GitHub source carries through every cache write; keep it that
 way (one file, one restore path — a second cache file would need its own
 plumbing in the refresh script). A `pinned.json` entry names `"host": "forgejo"`
 to pin a Forgejo release. Keep `githubOwners.json` free of owner repos:
-every repo the owner publishes lives in `forgejoOwners.json`.
+every repo the owner publishes lives in `forgejoOwners.json`. A fork the
+upstream author has overtaken does not belong there: the owner's old Reloq-C
+1.2.3 dropped hozosch's 2.3.0 in dedupe and left bestmidi's 2.2.1 published
+(2026-12-02).
 
 ## NVDA has no fallback of any kind
 

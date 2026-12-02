@@ -4,7 +4,6 @@
       "login": "serrebi",
       "repositories": [
         "NVDARemoteAudioClient",
-        "Reloq-C",
         "AppleMusicNVDA",
         "logCollector",
         "signal-desktop-enhancements",

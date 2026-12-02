@@ -710,6 +710,17 @@ class DedupeTests(unittest.TestCase):
 
         self.assertEqual("2.0.1", mirror.dedupe([bestmidi, pinned])[0]["version"])
 
+    def test_64_bit_build_beats_its_32_bit_sibling(self):
+        base = "https://github.com/dectalk/SharpVoxTTS/releases/download/latest/SharpVoxTTS-"
+        rows = [
+            {"name": "SharpVox TTS", "channel": "stable", "source": "github_owner",
+             "version": "0.1.0", "download_url": f"{base}{bits}bit-ea2edc8.nvda-addon"}
+            for bits in (32, 64)
+        ]
+        for order in (rows, rows[::-1]):
+            [winner] = mirror.dedupe(order)
+            self.assertIn("64bit", winner["download_url"])
+
     def test_addon_ids_are_deduplicated_case_insensitively(self):
         shared = {
             "channel": "stable",

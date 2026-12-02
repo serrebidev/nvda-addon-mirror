@@ -6134,6 +6134,11 @@ def _drop_superseded_author_builds(entries):
     ]
 
 
+#: Bitness tag of a 32-bit release file beside its 64-bit sibling, such as
+#: ``SharpVoxTTS-32bit-ea2edc8.nvda-addon``.
+_32BIT_ASSET = re.compile(r"(?i)[-_.]32-?bit(?=[-_.])")
+
+
 def dedupe(entries):
     """Dedupe by (addonId, channel).
 
@@ -6149,7 +6154,7 @@ def dedupe(entries):
     a tie falls to source: Forgejo author releases > GitHub author releases >
     official (NV Access-reviewed, VirusTotal data, upstream hash) >
     nvda-addons.ru (curated, direct links) > bestmidi > the shared Spanish
-    catalog.
+    catalog; a remaining tie prefers the 64-bit build over a 32-bit one.
 
     When the winning entry's text is Russian, English summary/description/
     changelog are adopted from a non-Cyrillic sibling (official first, then
@@ -6197,6 +6202,8 @@ def dedupe(entries):
                 # carries its own VirusTotal result (virustotal_scans).
                 _release_order(e.get("version")),
                 priority.get(e["source"], 0),
+                # One release, one build per bitness: NVDA is 64-bit since 2026.1.
+                not _32BIT_ASSET.search(e["download_url"] or ""),
             ),
         )
         if _has_cyrillic(winner.get("summary")) or _has_cyrillic(winner.get("description")):
