@@ -1310,6 +1310,13 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				)
 
 		def onFilterTextChange(dialog, evt):
+			if evt is None:
+				# Manual tab switches (Ctrl+1..9, arrow keys) call
+				# onListTabPageChange(None); its stale-filter refill lands
+				# here with no event. Apply it instead of crashing on
+				# GetEventType -- the traceback held the closed Store
+				# alive, so it could not be reopened.
+				evt = wx.CommandEvent(wx.wxEVT_BUTTON)
 			if not plugin._searchAsYouType and evt.GetEventType() == wx.wxEVT_TEXT:
 				# Deferred mode: swallow the keystroke so the list is not
 				# re-filtered; Enter in the search field applies it.

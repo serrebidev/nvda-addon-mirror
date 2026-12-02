@@ -547,6 +547,18 @@ class HelperDeferredSearchTests(unittest.TestCase):
         self.assertTrue(enterEvt.skipped)
         self.assertEqual([textEvt], dialog.filterCalls)
 
+    def test_manual_tab_switch_refill_without_event_applies_filter(self):
+        # Ctrl+digits / arrow tabs call onListTabPageChange(None); its
+        # stale-filter refill reaches this wrapper with no event. Crashing
+        # here left a traceback holding the closed Store, blocking reopen.
+        for setting in (False, True):
+            _helper, _plugin, dialog = self._makeDialogPlugin(searchAsYouType=setting)
+            self.wx.CommandEvent = lambda eventType: _FakeEvent(eventType)
+            dialog.searchFilterCtrl.value = ""
+            dialog.onFilterTextChange(None)
+            self.assertEqual(1, len(dialog.filterCalls))
+            self.assertEqual("", dialog.appliedFilter)
+
     def test_restore_returns_original_filter_behavior(self):
         _helper, plugin, dialog = self._makeDialogPlugin(searchAsYouType=False)
         modules = {"wx": self.wx, "config": self.config}
