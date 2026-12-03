@@ -5545,6 +5545,49 @@
     },
     "aleAI": {
       "description": "Chat with DeepSeek, read the control tree, view the screen, and move focus. Press NVDA+Ctrl+Space to open the settings."
+    },
+    "netokur": {
+      "summary": "NetOkur Voice Driver, AKA NetOkur ses sürücüsü",
+      "description": "The NetOkur voice driver allows you to use NetOkur voices and the old GVZ and GVZ Plus voices in NVDA. It makes GVZ voices speak with its own GVZ engine. It contains no voices; install the NetOkur Gül, Gül HD Premium, Sinan, Levent and Ersin voices, the GVZ Levent, Ersin, Berna, Gül and Sinan voices, and the GVZ Gül Plus, Ersin Plus and Levent Plus voices with the Voice Manager in the NetOkur menu or as separate add-ons. It reads documents to an MP3 file (File Reader), plays them sentence by sentence for listening (Listen), and has a pronunciation dictionary. After installing a voice, select NetOkur as the synthesizer in NVDA's speech settings."
+    },
+    "netokurErsin": {
+      "description": "NetOkur Ersin voice. To use this voice, the NetOkur voice driver add-on must also be installed."
+    },
+    "netokurGul": {
+      "description": "NetOkur Gül voice. To use this voice, the NetOkur voice driver add-on must also be installed."
+    },
+    "netokurGulHDPremium": {
+      "description": "NetOkur Gül HD Premium voice. To use this voice, the NetOkur voice driver add-on must also be installed."
+    },
+    "netokurGvzBerna": {
+      "description": "The old GVZ's GVZ Berna voice, with our own GVZ engine. To use this voice, version 2026.12 or a newer version of the NetOkur voice driver add-on must also be installed."
+    },
+    "netokurGvzErsin": {
+      "description": "The old GVZ's GVZ Ersin voice, with our own GVZ engine. To use this voice, version 2026.12 or a newer version of the NetOkur voice driver add-on must also be installed."
+    },
+    "netokurGvzErsinPlus": {
+      "description": "The old GVZ's GVZ Ersin Plus voice, with our own GVZ engine. To use this voice, version 2026.12 or a newer version of the NetOkur voice driver add-on must also be installed."
+    },
+    "netokurGvzGul": {
+      "description": "The old GVZ's GVZ Gül voice, with our own GVZ engine. To use this voice, version 2026.12 or a newer version of the NetOkur voice driver add-on must also be installed."
+    },
+    "netokurGvzGulPlus": {
+      "description": "The old GVZ's GVZ Gül Plus voice, with our own GVZ engine. To use this voice, version 2026.12 or a newer version of the NetOkur voice driver add-on must also be installed."
+    },
+    "netokurGvzLevent": {
+      "description": "The old GVZ's GVZ Levent voice, with our own GVZ engine. To use this voice, version 2026.12 or a newer version of the NetOkur voice driver add-on must also be installed."
+    },
+    "netokurGvzLeventPlus": {
+      "description": "The old GVZ's GVZ Levent Plus voice, with our own GVZ engine. To use this voice, version 2026.12 or a newer version of the NetOkur voice driver add-on must also be installed."
+    },
+    "netokurGvzSinan": {
+      "description": "The old GVZ's GVZ Sinan voice, with our own GVZ engine. To use this voice, version 2026.12 or a newer version of the NetOkur voice driver add-on must also be installed."
+    },
+    "netokurLevent": {
+      "description": "NetOkur Levent voice. To use this voice, the NetOkur voice driver add-on must also be installed."
+    },
+    "netokurSinan": {
+      "description": "NetOkur Sinan voice. To use this voice, the NetOkur voice driver add-on must also be installed."
     }
   }
 }
