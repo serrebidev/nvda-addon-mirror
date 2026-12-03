@@ -70,12 +70,12 @@ FALLBACK_BACK_COMPAT_TO = (2027, 1, 0)
 # {base}/{lang}/{channel}/{apiVersion}.json and uses the language code only as a
 # cache key -- the returned list is identical for every language.
 LOCALES = [
-    "af_ZA", "am", "an", "ar", "as", "be", "bg", "bn", "bs", "ca", "ckb", "cs",
+    "af_ZA", "am", "an", "ar", "as", "az", "be", "bg", "bn", "bs", "ca", "ckb", "cs",
     "da", "de", "de_CH", "el", "en", "es", "es_CO", "fa", "fi", "fr", "ga", "gl",
     "gu", "he", "hi", "hr", "hu", "id", "is", "it", "ja", "ka", "km", "kmr", "kn",
     "ko", "kok", "ky", "lb", "lt", "mk", "ml", "mn", "mni", "my", "nb_NO", "ne",
     "nl", "nn_NO", "pa", "pl", "pt_BR", "pt_PT", "ro", "ru", "sk", "sl", "so",
-    "sq", "sr", "sv", "ta", "te", "th", "tr", "uk", "ur", "vi", "zh_CN", "zh_HK",
+    "sq", "sr", "sv", "ta", "te", "th", "tk", "tr", "uk", "ur", "vi", "zh_CN", "zh_HK",
     "zh_TW",
 ]
 
