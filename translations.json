@@ -5595,6 +5595,10 @@
     },
     "remoteManager": {
       "description": "Manager of five sessions controlling NVDA Remote with a separate incoming help connection, quick selection of workstations, autostart and safe updates."
+    },
+    "wennsichtBridge": {
+      "summary": "WennSicht NVDA Bridge, AKA WennSicht NVDA 桥接",
+      "description": "Allows the WennSicht browser extension to non-intrusively read / toggle two NVDA settings on this machine (Mouse · Enable mouse navigation, Browse Mode · Say all after page load), and provides, read-only, the line where the browse cursor is located (for precise positioning for “What is this section about”). Settings only accept reading and writing within the whitelist, there is no general command channel; the cursor is read-only and does not leave this machine; it only listens on the local loopback address. It is driven by the “NVDA Settings Optimization” section on the WennSicht extension settings page. On startup it checks the opening method for `.nvda-addon`: only when it is missing or points to a program that does not exist, it repairs it once under the current user according to the actual location of NVDA on this machine (it does not overwrite a healthy association and does not require administrator privileges), so that for future component upgrades only one press of Enter is needed."
     }
   }
 }
