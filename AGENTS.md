@@ -349,7 +349,10 @@ scheduled refresh writes the queue into its log, before it touches the
 translation-gap issue, so the queue exists even when the API could not open
 or update the issue. The refresh itself runs `scripts/muse_translate.py`
 first, which fills missing fields through the owner's muse.ai agent and
-commits them; the manual flow below is the fallback when that step fails.
+commits them; it then rebuilds in the same run so the fixes deploy at
+once, re-audits, and ends in failure — naming each remaining add-on and
+why — while any gap remains, so a refresh never reports success over an
+open gap. The manual flow below is the fallback when a gap survives that.
 
 1. Read the queue from the newest run:
    `ssh serrebi@100.65.126.126 'grep TRANSLATION-QUEUE ~/Library/Logs/nvda-addon-mirror.log | tail -40'`.
