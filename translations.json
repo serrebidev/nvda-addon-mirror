@@ -5599,6 +5599,9 @@
     "wennsichtBridge": {
       "summary": "WennSicht NVDA Bridge, AKA WennSicht NVDA 桥接",
       "description": "Allows the WennSicht browser extension to non-intrusively read / toggle two NVDA settings on this machine (Mouse · Enable mouse navigation, Browse Mode · Say all after page load), and provides, read-only, the line where the browse cursor is located (for precise positioning for “What is this section about”). Settings only accept reading and writing within the whitelist, there is no general command channel; the cursor is read-only and does not leave this machine; it only listens on the local loopback address. It is driven by the “NVDA Settings Optimization” section on the WennSicht extension settings page. On startup it checks the opening method for `.nvda-addon`: only when it is missing or points to a program that does not exist, it repairs it once under the current user according to the actual location of NVDA on this machine (it does not overwrite a healthy association and does not require administrator privileges), so that for future component upgrades only one press of Enter is needed."
+    },
+    "caretPassedText": {
+      "description": "An NVDA add-on that speaks the text the caret passes over, like TalkBack and VoiceOver do on mobile phones. It works in edit fields with the left and right arrow keys (characters) and with Ctrl+arrow keys (words). With Ctrl+arrow keys, the caret stops at the end of the word when moving forward and at the beginning when moving back, which makes it easier to delete and correct text. NVDA+Shift+F12 turns it on (high beep) and off (low beep)."
     }
   }
 }
