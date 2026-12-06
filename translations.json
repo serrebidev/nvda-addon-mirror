@@ -5602,6 +5602,22 @@
     },
     "caretPassedText": {
       "description": "An NVDA add-on that speaks the text the caret passes over, like TalkBack and VoiceOver do on mobile phones. It works in edit fields with the left and right arrow keys (characters) and with Ctrl+arrow keys (words). With Ctrl+arrow keys, the caret stops at the end of the word when moving forward and at the beginning when moving back, which makes it easier to delete and correct text. NVDA+Shift+F12 turns it on (high beep) and off (low beep)."
+    },
+    "AbsoluteFileAndFolderPlus": {
+      "summary": "AbsoluteFileAndFolderPlus (NVDA Bookmarks and Explorer Tabs), AKA AbsoluteFileAndFolderPlus (Закладки NVDA и вкладки Проводника)",
+      "description": "AbsoluteFileAndFolderPlus — NVDA bookmarks and File Explorer tabs. This is a fork of AbsoluteFileAndFolder with improvements by Yuri Shabanov. It builds on Chai Chaimee's idea: quick access to favourite files and folders from NVDA. This version adds support for the multi-tab Windows 11 File Explorer: the add-on recognises the active tab and can open a bookmarked folder in a new tab of the same window. From the active Explorer tab you can copy or move the selected files and folders straight into the folder chosen in the manager. The reverse direction works too: a file from the manager can be sent to a folder in Explorer."
+    },
+    "ReadSpeaker": {
+      "summary": "ReadSpeaker (High-Quality Speech Synthesizer), AKA ReadSpeaker (Высококачественный синтезатор речи)",
+      "description": "The ReadSpeaker add-on lets you use ReadSpeaker voices with the NVDA screen reader and supports 114 voices for 50 languages, including Arabic with two voices: Amir and Yasmin. To install the add-on, click its file, confirm the installation and restart NVDA. After installation, if you are installing the add-on for the first time, a window appears reporting that no voices are installed. From there you can go to the Sound Manager interface or simply skip this step. To open the voice manager interface manually, open the NVDA menu by pressing NVDA+N, then navigate to the voice manager."
+    },
+    "ReadSpeakerPlus": {
+      "summary": "ReadSpeakerPlus (Fork of the ReadSpeaker Driver with a Russian Server), AKA ReadSpeakerPlus (Форк драйвера ReadSpeaker с русским сервером)",
+      "description": "ReadSpeakerPlus is a speech synthesizer for NVDA with support for 114 voices and 50 languages. The add-on automatically detects the script and language of text fragments and substitutes the matching voice. Separate voice settings are supported for Arabic, Latin, Cyrillic, Greek, Chinese, Japanese, Korean, Hindi, Bengali and Thai scripts. There are separate voices for numbers and emoji. The built-in voice manager lets you download, update and delete voice packages. Voices can be distributed as separate add-ons or placed in a custom folder."
+    },
+    "UnigramPlusTiflocompMod": {
+      "summary": "UnigramPlusTiflocompMod (Fork of UnigramPlusRussianMod for Unigram with a Russian Interface), AKA UnigramPlusTiflocompMod (форк UnigramPlusRussianMod для Unigram с русским интерфейсом)",
+      "description": "UnigramPlusTiflocompMod is an unofficial fork of the UnigramPlusRussianMod add-on, which is a modification of the original UnigramPlus. The author of the original UnigramPlus is Konstantin Gladkiy (Ukraine); the author of the UnigramPlusRussianMod modification is Igor. The fork keeps the UnigramPlusRussianMod improvements and adds the changes described in the documentation. Detailed help on the keyboard shortcuts is available with the Alt+H command while focus is in an open Unigram window. Licence: GNU General Public License version 2 (GPL v2); the full text is in the COPYING.txt file in the add-on folder."
     }
   }
 }
