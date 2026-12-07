@@ -5618,6 +5618,10 @@
     "UnigramPlusTiflocompMod": {
       "summary": "UnigramPlusTiflocompMod (Fork of UnigramPlusRussianMod for Unigram with a Russian Interface), AKA UnigramPlusTiflocompMod (форк UnigramPlusRussianMod для Unigram с русским интерфейсом)",
       "description": "UnigramPlusTiflocompMod is an unofficial fork of the UnigramPlusRussianMod add-on, which is a modification of the original UnigramPlus. The author of the original UnigramPlus is Konstantin Gladkiy (Ukraine); the author of the UnigramPlusRussianMod modification is Igor. The fork keeps the UnigramPlusRussianMod improvements and adds the changes described in the documentation. Detailed help on the keyboard shortcuts is available with the Alt+H command while focus is in an open Unigram window. Licence: GNU General Public License version 2 (GPL v2); the full text is in the COPYING.txt file in the add-on folder."
+    },
+    "phononPT": {
+      "summary": "Phonon PT neural voices (Gradium) in Brazilian Portuguese",
+      "description": "Phonon (Gradium) neural voices in Brazilian Portuguese, running offline with low latency. The model and the voices are already included (CC BY-NC 4.0 licence, non-commercial use; see LICENCA_MODELO.txt). It also lets you import your own voices exported from Gradium Studio through the Tools > Phonon PT menu."
     }
   }
 }
