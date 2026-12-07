@@ -5622,6 +5622,15 @@
     "phononPT": {
       "summary": "Phonon PT neural voices (Gradium) in Brazilian Portuguese",
       "description": "Phonon (Gradium) neural voices in Brazilian Portuguese, running offline with low latency. The model and the voices are already included (CC BY-NC 4.0 licence, non-commercial use; see LICENCA_MODELO.txt). It also lets you import your own voices exported from Gradium Studio through the Tools > Phonon PT menu."
+    },
+    "golRadar": {
+      "description": "Follow favorite leagues and teams with NVDA: live scores, goal and red card alerts, statistics and standings in accessible views."
+    },
+    "PowerRevolutionAccess": {
+      "description": "Native accessibility layer (Zero OCR) for Power & Revolution 2022 Edition through passive reading of the _geolib UI tree."
+    },
+    "TaskList": {
+      "description": "Manage tasks in lists, prioritize activities, record notes and preserve work in a local file."
     }
   }
 }
