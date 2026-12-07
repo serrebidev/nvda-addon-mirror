@@ -5631,6 +5631,9 @@
     },
     "TaskList": {
       "description": "Manage tasks in lists, prioritize activities, record notes and preserve work in a local file."
+    },
+    "subtitleOCR": {
+      "description": "Recognizes hardcoded subtitles in video frames and reads them aloud, running completely offline."
     }
   }
 }
