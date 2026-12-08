@@ -29,8 +29,8 @@
     <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
     <key>HOME</key>
     <string>/Users/serrebi</string>
-    <key>MIRROR_CLAMDSCAN</key>
-    <string>/opt/homebrew/bin/clamdscan</string>
+    <key>MIRROR_CLAMSCAN</key>
+    <string>/opt/homebrew/bin/clamscan</string>
   </dict>
 </dict>
 </plist>

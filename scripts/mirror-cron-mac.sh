@@ -91,7 +91,7 @@ fi
 log "running tests"
 # Tests never see production secrets: a test that reaches for VT_API_KEY
 # would spend the real VirusTotal quota.
-if ! env -u VT_API_KEY -u MIRROR_VT_CALLS_PER_BUILD -u MIRROR_CLAMDSCAN python3 -W error -m unittest discover -s tests; then
+if ! env -u VT_API_KEY -u MIRROR_VT_CALLS_PER_BUILD -u MIRROR_CLAMSCAN python3 -W error -m unittest discover -s tests; then
     log "TESTS FAILED; keeping the last deployed site"
     exit 1
 fi

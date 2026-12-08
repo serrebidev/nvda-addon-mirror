@@ -66,9 +66,9 @@ class VoiceScanTests(unittest.TestCase):
     def setUp(self):
         self.voice = mirror.voice_record(neural())
         self.calls = []
-        # The build's own clamdscan must never turn a test into a real download.
+        # The build's own clamscan must never turn a test into a real download.
         for patcher in (mock.patch.object(mirror.time, "sleep"),
-                        mock.patch.dict(os.environ, {"MIRROR_CLAMDSCAN": ""})):
+                        mock.patch.dict(os.environ, {"MIRROR_CLAMSCAN": ""})):
             patcher.start()
             self.addCleanup(patcher.stop)
 
@@ -185,10 +185,11 @@ class VoiceDownloadTests(unittest.TestCase):
         if args[1] == "--version":
             return types.SimpleNamespace(stdout=CLAM_VERSION + "\n", returncode=0)
         self.scanned.append((args[-1], os.path.exists(args[-1])))
+        self.scan_args = args
         return types.SimpleNamespace(stdout=self.stdout.replace("PATH", args[-1]), returncode=self.code)
 
     def fetch(self, cache, now=None):
-        return mirror.clamav_voice_scans([self.voice], cache, now or CLAM_NOW, clamdscan="clamdscan")
+        return mirror.clamav_voice_scans([self.voice], cache, now or CLAM_NOW, clamscan="clamscan")
 
     def test_a_voice_is_downloaded_hashed_read_scanned_and_deleted_once(self):
         cache = {}
@@ -201,6 +202,9 @@ class VoiceDownloadTests(unittest.TestCase):
                          (record["result"], record["database"], record["manifest_name"],
                           record["manifest_version"], record["manifest_last_tested"]))
         self.assertEqual(64, len(record["sha256"]))
+        # clamscan has no clamd.conf: the limits ride on its command line.
+        self.assertIn("--max-filesize=4000M", self.scan_args)
+        self.assertIn("--detect-pua=yes", self.scan_args)
         self.assertFalse(self.fetch(cache))
         self.assertEqual(1, self.downloads)
 
@@ -236,7 +240,7 @@ class VoiceDownloadTests(unittest.TestCase):
 
     def test_the_worker_downloads_the_queue_and_saves_each_record(self):
         with tempfile.TemporaryDirectory() as folder, \
-                mock.patch.dict(os.environ, {"MIRROR_CLAMDSCAN": "clamdscan"}):
+                mock.patch.dict(os.environ, {"MIRROR_CLAMSCAN": "clamscan"}):
             queue, saved = os.path.join(folder, "queue.json"), os.path.join(folder, "downloads.json")
             mirror.write_voice_queue([self.voice], queue)
             mirror.download_voices(now=CLAM_NOW, queue_path=queue, downloads_path=saved,

@@ -5849,8 +5849,10 @@ def voice_scans(voices, cache, budget, key, now, calls, downloads=None):
 # Voice downloads (owner, 2026-12-01): each voice is downloaded once per
 # version by its own launchd worker (`mirror.py --download-voices`), never by
 # the build, which would miss its half-hour slot. The bytes give the catalog
-# its SHA-256 and manifest, clamd scans them (every detection on, limits at
-# maximum, freshclam hourly), and the file is deleted. A clean ClamAV verdict
+# its SHA-256 and manifest, clamscan scans them (every detection on, limits at
+# maximum, freshclam hourly), and the file is deleted. clamscan, not a
+# resident clamd: voices are rare and clamd held about 1 GB of RAM idle
+# (owner, 2026-12-07). A clean ClamAV verdict
 # lists the voice; VirusTotal is added when it answers. The build writes the
 # queue; the worker alone writes the downloads, one record per URL.
 VOICE_QUEUE_PATH = os.path.join(PINNED_BUNDLE_CACHE_PATH, "voiceQueue.json")
@@ -5859,25 +5861,33 @@ VOICE_DOWNLOADS_PATH = os.path.join(PINNED_BUNDLE_CACHE_PATH, "voiceDownloads.js
 CLAMAV_SECONDS_PER_RUN = int(os.environ.get("MIRROR_CLAMAV_SECONDS") or 25 * 60)
 #: Signatures older than this mean freshclam has stopped; scan nothing.
 CLAMAV_MAX_DB_AGE_SECONDS = 2 * 24 * 60 * 60
-#: clamd's own ceiling (MaxScanSize/MaxFileSize 4000M); larger is unscannable.
+#: The scan ceiling (--max-scansize/--max-filesize 4000M); larger is unscannable.
 CLAMAV_MAX_BYTES = 4000 * 1024 * 1024
+#: Every detection on, limits at maximum: what clamd.conf held before clamscan.
+CLAMSCAN_OPTIONS = (
+    "--detect-pua=yes", "--heuristic-alerts=yes", "--alert-broken=yes",
+    "--alert-encrypted=yes", "--alert-macros=yes", "--alert-exceeds-max=yes",
+    "--scan-image-fuzzy-hash=yes", "--bytecode=yes", "--max-scantime=1200000",
+    "--max-scansize=4000M", "--max-filesize=4000M", "--max-recursion=40",
+    "--max-files=100000", "--max-embeddedpe=4000M", "--max-htmlnormalize=4000M",
+    "--max-scriptnormalize=4000M", "--pcre-max-filesize=4000M")
 #: A download that failed is tried again after this long, not every build.
 CLAMAV_RETRY_SECONDS = 7 * 24 * 60 * 60
-#: clamd reports what it could not finish under this name, not as a threat.
+#: ClamAV reports what it could not finish under this name, not as a threat.
 CLAMAV_INCOMPLETE = "Heuristics.Limits.Exceeded"
 
 
-def clamav_database(clamdscan, now):
-    """The signature version clamd has loaded, or None when it is stale or down."""
+def clamav_database(clamscan, now):
+    """The installed signature version, or None when it is stale or missing."""
     import subprocess
     try:
-        out = subprocess.run([clamdscan, "--version"], capture_output=True, text=True,
+        out = subprocess.run([clamscan, "--version"], capture_output=True, text=True,
                              timeout=60).stdout.strip()
         # "ClamAV 1.5.5/28198/Mon Nov 30 23:26:42 2026"
         _engine, version, built = out.split("/", 2)
         age = now - time.mktime(time.strptime(built.strip(), "%a %b %d %H:%M:%S %Y"))
     except (OSError, ValueError, subprocess.SubprocessError):
-        log("ClamAV: clamd is not answering; voices wait for a later build")
+        log("ClamAV: clamscan is not answering; voices wait for a later build")
         return None
     if age > CLAMAV_MAX_DB_AGE_SECONDS:
         log(f"ClamAV: signatures {version} are {age / 86400:.1f} days old; check freshclam")
@@ -5885,11 +5895,11 @@ def clamav_database(clamdscan, now):
     return version
 
 
-def clamav_scan_file(clamdscan, path):
-    """("clean"|"infected"|"incomplete", signatures) or None when clamd failed."""
+def clamav_scan_file(clamscan, path):
+    """("clean"|"infected"|"incomplete", signatures) or None when clamscan failed."""
     import subprocess
     try:
-        done = subprocess.run([clamdscan, "--no-summary", "--fdpass", path],
+        done = subprocess.run([clamscan, "--no-summary", *CLAMSCAN_OPTIONS, path],
                               capture_output=True, text=True, timeout=60 * 60)
     except (OSError, subprocess.SubprocessError):
         return None
@@ -5946,7 +5956,7 @@ def _manifest_record(text):
             **_manifest_api_fields(text)}
 
 
-def clamav_voice_scans(voices, downloads, now, clamdscan=None, save=None):
+def clamav_voice_scans(voices, downloads, now, clamscan=None, save=None):
     """Download, hash, read, scan and delete each voice once per version.
 
     ``downloads`` is {url: record}; ``save()`` runs after every record so a
@@ -5969,12 +5979,12 @@ def clamav_voice_scans(voices, downloads, now, clamdscan=None, save=None):
             or record.get("version") != row.get("addonVersionName"))
 
     # Opt-in: only the Mac's worker sets it, so tests and dev runs never download.
-    clamdscan = clamdscan or os.environ.get("MIRROR_CLAMDSCAN", "").strip()
+    clamscan = clamscan or os.environ.get("MIRROR_CLAMSCAN", "").strip()
     todo = [row for row in sorted(voices, key=lambda row: not is_english_voice(row))
             if (row.get("URL") or "").startswith("https://") and due(row)]
-    if not todo or not clamdscan:
+    if not todo or not clamscan:
         return changed
-    database = clamav_database(clamdscan, now)
+    database = clamav_database(clamscan, now)
     if not database:
         return changed
     deadline = time.monotonic() + CLAMAV_SECONDS_PER_RUN
@@ -5996,9 +6006,9 @@ def clamav_voice_scans(voices, downloads, now, clamdscan=None, save=None):
                         f.write(chunk)
                 complete = size <= CLAMAV_MAX_BYTES
                 manifest = _zip_manifest(path) if complete else ""
-                # Too big for clamd: recorded unscanned, not downloaded again.
-                verdict = (clamav_scan_file(clamdscan, path) if complete
-                           else ("incomplete", ["larger than clamd can scan"]))
+                # Too big for ClamAV: recorded unscanned, not downloaded again.
+                verdict = (clamav_scan_file(clamscan, path) if complete
+                           else ("incomplete", ["larger than ClamAV can scan"]))
             except (OSError, ValueError, http.client.HTTPException) as exc:
                 if isinstance(exc, HTTPError):
                     exc.close()
@@ -6012,7 +6022,7 @@ def clamav_voice_scans(voices, downloads, now, clamdscan=None, save=None):
                 if os.path.exists(path):
                     os.remove(path)
             if verdict is None:
-                log("ClamAV: clamd failed a scan; the rest wait for a later run")
+                log("ClamAV: clamscan failed a scan; the rest wait for a later run")
                 break
             result, signatures = verdict
             record = {"checked": now, "result": result, "signatures": signatures,
@@ -7644,7 +7654,7 @@ def main():
                         help="public base URL of the mirror (used for hosted pinned add-ons)")
     parser.add_argument("--workers", type=int, default=10)
     parser.add_argument("--download-voices", action="store_true",
-                        help="run the voice download worker once (needs MIRROR_CLAMDSCAN) and exit")
+                        help="run the voice download worker once (needs MIRROR_CLAMSCAN) and exit")
     args = parser.parse_args()
     if args.download_voices:
         download_voices()
