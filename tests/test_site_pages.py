@@ -19,7 +19,9 @@ class HomePageTests(unittest.TestCase):
         self.assertIn("https://example.invalid/h-1.19.2.nvda-addon", page)
         self.assertIn("Serrebi Add-on Store 1.19.2", page)
         self.assertIn("1 December 2026 at 22:06 UTC", page)
-        self.assertIn("3 add-ons left out", page)
+        self.assertIn("3 candidates were left out", page)
+        self.assertIn("No original add-on downloads come from this server.", page)
+        self.assertIn("a small number of repackaged add-ons", page)
         self.assertNotIn("kept out of the store list", page)
 
     def test_without_a_catalog_row_it_asks_forgejo(self):
