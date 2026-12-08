@@ -5634,6 +5634,9 @@
     },
     "subtitleOCR": {
       "description": "Recognizes hardcoded subtitles in video frames and reads them aloud, running completely offline."
+    },
+    "excelAsistanHeaders": {
+      "summary": "Excel header reading, search and cell navigation for NVDA"
     }
   }
 }
