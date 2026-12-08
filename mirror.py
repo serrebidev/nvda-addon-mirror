@@ -7097,56 +7097,35 @@ def _build_index_html(stats, rejected, site_base_url):
 <body>
 <main>
 <h1>NVDA Add-on Store Mirror</h1>
-<p>An alternative catalog for NVDA's built-in Add-on Store. Find official and
-community add-ons in one place, in NVDA or on the web.</p>
 <p><strong>No original add-on downloads come from this server.</strong>
-NVDA and your browser download those files directly from their original hosts.
-This server hosts the catalog and a small number of repackaged add-ons renamed
-so they can coexist with the originals. The Serrebi Add-on Store helper is
-available on Forgejo.</p>
-<p><strong>{accepted:,} add-ons.</strong> The catalog refreshes every half hour.
-Last refreshed {updated}.</p>
-
-<h2>Browse</h2>
-<ul>
-<li><a href="store.html">Search the add-on catalog</a> for descriptions and download links.</li>
-<li><a href="voices.html">Browse voice packs and speech models</a> from nvda-addons.ru.</li>
-<li><a href="rejected.html">See why {len(rejected):,} candidates were left out</a>.</li>
-</ul>
-<p>Sources include the <a href="https://github.com/nvaccess/addon-datastore">official NV Access store</a>,
-authors' GitHub and Forgejo releases, <a href="https://bestmidi.com/addons/">BestMidi</a>,
-<a href="https://nvda-addons.ru/">nvda-addons.ru</a> and <a href="https://nvda.es/">nvda.es</a>.</p>
-
-<h2>Features</h2>
-<p>The Serrebi Add-on Store helper adds Favourites, a Voice packs tab, source
-filters, and access to previous versions and their release notes.</p>
+Only a small number of repackaged add-ons are hosted here.</p>
 
 <h2>Download and install</h2>
-<p>The helper requires NVDA 2025.1 or newer.</p>
-<ol>
-<li><a href="{_esc(helper_url)}">Download Serrebi Add-on Store {_esc(helper_version)}</a>.</li>
-<li>Open the downloaded add-on, confirm installation, and restart NVDA.</li>
-<li>Open the NVDA menu, then Tools, then Add-on Store.</li>
-</ol>
-<p><a href="{HELPER_RELEASES_URL}">Find other helper versions and release notes</a>.
-If you disable the helper, it restores your previous store setting.</p>
+<p><a href="{_esc(helper_url)}">Download Serrebi Add-on Store {_esc(helper_version)}</a>
+from Forgejo. Requires NVDA 2025.1 or newer.</p>
+<p>Open the file, confirm installation, then restart NVDA. Open NVDA menu,
+Tools, Add-on Store for Favourites, Voice packs, source filters, and previous versions.</p>
+<p><a href="{HELPER_RELEASES_URL}">Other helper versions and release notes</a></p>
 <h3>Use the mirror without the helper</h3>
-<p>In the NVDA menu, choose Preferences, Settings, then Add-on Store. Under
-Mirror server, choose Change and enter <code>{_esc(site_base_url)}</code>.
-The Voice packs tab requires the helper.</p>
+<p>In NVDA, open Preferences, Settings, Add-on Store. Under Mirror server,
+choose Change and enter <code>{_esc(site_base_url)}</code>.</p>
+
+<h2>Browse</h2>
+<p>{accepted:,} add-ons. Last refreshed {updated}.</p>
+<ul>
+<li><a href="store.html">Search the add-on catalog</a></li>
+<li><a href="voices.html">Browse voice packs and speech models</a></li>
+<li><a href="rejected.html">See why {len(rejected):,} candidates were left out</a>.</li>
+</ul>
 
 <h2>Download checks</h2>
-<p>NVDA checks each download against its catalog SHA-256 checksum before
-installation. The mirror checks files without an official scan through VirusTotal
-and also scans voice packs with ClamAV. Files can appear while a VirusTotal
-result is pending. The mirror removes files that meet its blocking threshold.</p>
+<p>NVDA verifies download checksums. The mirror checks files through
+VirusTotal and scans voice packs with ClamAV. Some results may still be pending.</p>
 
-<h2>Community and support</h2>
+<h2>Support</h2>
 <ul>
-<li><a href="https://t.me/SerrebiProjects">Join the SerrebiProjects Telegram group</a>
-for questions, feedback, and release news.</li>
+<li><a href="https://t.me/SerrebiProjects">SerrebiProjects Telegram group</a></li>
 <li><a href="https://git.serrebiradio.com/serrebi/nvda-addon-mirror/issues">Report a mirror bug or request a feature</a>.</li>
-<li><a href="https://projects.serrebiradio.com">Explore more Serrebi projects</a>.</li>
 </ul>
 </main>
 </body>

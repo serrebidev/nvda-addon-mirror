@@ -16,7 +16,8 @@ class HomePageTests(unittest.TestCase):
         with mock.patch.object(mirror, "latest_helper_version") as lookup:
             page = mirror._build_index_html(stats, [{}] * 3, "https://nvda.serrebiradio.com")
         lookup.assert_not_called()
-        self.assertIn("https://example.invalid/h-1.19.2.nvda-addon", page)
+        first_link = page.partition('href="')[2].partition('"')[0]
+        self.assertEqual(stats["helper"]["url"], first_link)
         self.assertIn("Serrebi Add-on Store 1.19.2", page)
         self.assertIn("1 December 2026 at 22:06 UTC", page)
         self.assertIn("3 candidates were left out", page)
