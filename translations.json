@@ -5637,6 +5637,10 @@
     },
     "excelAsistanHeaders": {
       "summary": "Excel header reading, search and cell navigation for NVDA"
+    },
+    "uyapEditor": {
+      "summary": "UYAP Document Editor Improvements, AKA UYAP Doküman Editörü İyileştirmeleri",
+      "description": "NVDA accessibility improvements for the UYAP Document Editor: status bar and position reading in centimetres, paragraph and page navigation, paragraph selection, Word-compatible formatting and alignment shortcuts, context menu library access, header alignment checking, and a classic view toggle."
     }
   }
 }
