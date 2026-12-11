@@ -5649,6 +5649,9 @@
     "nemethWord": {
       "summary": "Nemeth Math Equation Input (Test Version), AKA Nemeth 數學式輸入（測試版）",
       "description": "Type Nemeth in Word using braille keys or six-dot keys, and convert it into a Word math equation. NVDA+Alt+W enters an equation (or edits it when the cursor is on a math equation), and NVDA+Alt+Shift+W reads out the math equation at the cursor."
+    },
+    "trashCleaner": {
+      "description": "Cleaning work\\Trash and selected Windows temporary folders from NVDA. Automatic cleaning can be enabled in the settings."
     }
   }
 }
