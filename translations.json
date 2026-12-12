@@ -5661,6 +5661,9 @@
     },
     "republic2030": {
       "description": "A standalone playable text version of Republic 2030 inside NVDA, including countries, decisions, events, and local saving."
+    },
+    "vozNativa": {
+      "description": "Synthesizer for NVDA based on the native Dosvox voice, from 1993. The native Dosvox voice was originally created by José Antônio dos Santos Borges. Independent project, with no affiliation with NCE/UFRJ, the Dosvox team, or NV Access. If this add-on is useful to you, I ask that you help animals. Do not mistreat them. Do not be indifferent to their pain. Give food to abandoned animals, support shelters, donate a bag of feed, adopt with love and practice responsible pet ownership. They are our brothers."
     }
   }
 }
