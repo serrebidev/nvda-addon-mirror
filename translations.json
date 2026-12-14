@@ -5673,6 +5673,9 @@
     },
     "alhakawati": {
       "description": "Alhakawati: a modern Egyptian voice that works without internet. Two voices: an Egyptian man and an Egyptian woman, and both read Arabic, English, and mixed text in the same voice. It has a pronunciation dictionary where you can add words and letters and export and import it. All commands are from the NVDA menu, Preferences, Alhakawati. The add-on does not reserve any keyboard shortcut."
+    },
+    "ailin": {
+      "summary": "Ailin - Bilingual Persian & English Neural TTS, AKA Ailin (آیلین) - Bilingual Persian & English Neural TTS"
     }
   }
 }
