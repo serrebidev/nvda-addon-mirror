@@ -5636,7 +5636,7 @@
       "description": "Recognizes hardcoded subtitles in video frames and reads them aloud, running completely offline."
     },
     "excelAsistanHeaders": {
-      "summary": "Excel header reading, search and cell navigation for NVDA"
+      "summary": "Excel header reading, search and cell navigation for NVDA, AKA NVDA için Excel başlık okuma, arama ve hücre gezintisi"
     },
     "uyapEditor": {
       "summary": "UYAP Document Editor Improvements, AKA UYAP Doküman Editörü İyileştirmeleri",
