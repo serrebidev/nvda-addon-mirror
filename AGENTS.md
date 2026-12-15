@@ -273,6 +273,9 @@ record's optional `downloads` is the release listing's own `download_count`
 anything to fill it.
 
 A pin repackages and self-hosts a bundle only when it renames the add-on.
+The repack's hash is never written under the author's URL: a catalog row
+for that file then published a hash NVDA refused, and losing the URL's
+record forced a full download every build (fixed 2026-12-14).
 An unrenamed pin keeps the author's URL, so the release counter sees real
 installs and the Store shows its count.
 

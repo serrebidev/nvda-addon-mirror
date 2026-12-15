@@ -960,8 +960,7 @@ def read_unread_manifests(entries, hashcache, workers):
     sets ``manifest_read_tried``, so only the recheck retries it, never every
     build. Returns the number of URLs read.
     """
-    # A pin rewrites its URL's record every build, dropping any marker, and
-    # publishes the pin rather than the catalog row anyway.
+    # A pin publishes itself rather than the catalog row for its URL.
     pinned_urls = {e.get("download_url") for e in entries if e.get("source") == "pinned"}
     pending = {}
     for entry in entries:
@@ -7947,11 +7946,12 @@ def main():
             patched = e.pop("_patched_bytes")
             e["_hosted"] = True
             rel = f"downloads/{e['name']}-{e['version']}.nvda-addon"
+            # The author's URL keeps its own cache record: overwriting it with
+            # the repack's bare hash dropped manifest_version, so a catalog
+            # row for the same file forced a full download every build
+            # (fastfinge Eloquence, 53 MB, until 2026-12-14).
             with cache_lock:
                 hosted.append((rel, patched))
-                new_hashcache[url] = {
-                    "sha256": e["sha256"], "size": len(patched),
-                }
             return e, e["sha256"], len(patched), None
 
         # Official store entries ship an upstream sha256 -- nothing to download.

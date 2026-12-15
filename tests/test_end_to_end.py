@@ -179,6 +179,12 @@ class Scenario:
             "pinnedAddon", BASE + "upstream.nvda-addon", "2.0", source="pinned",
             sha256=hashlib.sha256(pinned).hexdigest(), _patched_bytes=pinned,
         ))
+        # A catalog row for the pin's own upstream file, stating no version:
+        # the repack must not overwrite that URL's cache record, or the row
+        # forces a full download every build (fastfinge Eloquence, 53 MB).
+        self.upstream = BASE + "upstream.nvda-addon"
+        serve(self.upstream, bundle(manifest_text("upstreamAddon", "2.0")))
+        self.bestmidi.append(row("upstreamAddon", self.upstream, "unknown"))
 
         # Two authors' add-ons sharing one manifest name. The fork is pinned
         # under its own ID; a catalog row for the fork's repo must not take
@@ -659,6 +665,9 @@ class EndToEndTests(unittest.TestCase):
                         )
         self.assertEqual(1, self.s.internet.count(self.s.japan_url, "full"))
 
+    def test_a_pinned_repack_never_forces_its_upstream_file_again(self):
+        self.assertEqual(1, self.s.internet.count(self.s.upstream, "full"))
+
     def test_an_author_release_row_gets_its_real_id(self):
         self.assertEqual("ownerAddon", self.third.by_url(self.s.owner_url)[0]["addonId"])
 
@@ -706,7 +715,21 @@ class EndToEndTests(unittest.TestCase):
     def test_a_pinned_fork_and_its_original_are_both_listed(self):
         self.assertEqual(self.s.shared, self.ids["sharedAddon"]["URL"])
         self.assertEqual(self.s.fork_hosted, self.ids["forkOwner-sharedAddon"]["URL"])
-        self.assertEqual(0, self.s.internet.count(self.s.fork_release, "full"))
+
+    def test_an_upstream_link_never_carries_a_repacks_hash(self):
+        """A pin used to write its repack's hash under the author's URL, so a
+        catalog row for that file published a hash NVDA's checksum refused."""
+        import glob
+        upstream = hashlib.sha256(self.s.internet.files[self.s.fork_release]["raw"]).hexdigest()
+        found = []
+        for path in glob.glob(os.path.join(self.third.out, "**", "*.json"), recursive=True):
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, list):
+                found += [row["sha256"] for row in data
+                          if isinstance(row, dict) and row.get("URL") == self.s.fork_release]
+        self.assertTrue(found)
+        self.assertEqual({upstream}, set(found))
 
     def test_a_wrong_id_is_corrected_in_the_next_build(self):
         self.assertEqual("waitingAddon",
