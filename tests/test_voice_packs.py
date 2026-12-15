@@ -208,6 +208,21 @@ class VoiceDownloadTests(unittest.TestCase):
         self.assertFalse(self.fetch(cache))
         self.assertEqual(1, self.downloads)
 
+    def test_truncated_voice_waits_for_retry_without_a_scan(self):
+        response = io.BytesIO(b"partial")
+        response.length = 5
+        cache = {}
+        with mock.patch.object(mirror, "urlopen", return_value=response):
+            self.fetch(cache)
+        self.assertEqual(CLAM_NOW, cache[URL]["failed"])
+        self.assertFalse(self.scanned)
+        self.assertFalse(self.fetch(cache))
+
+    def test_two_names_for_one_voice_download_only_once(self):
+        alias = dict(self.voice, addonId="alias")
+        mirror.clamav_voice_scans([self.voice, alias], {}, CLAM_NOW, clamscan="clamscan")
+        self.assertEqual(1, self.downloads)
+
     def test_a_new_version_is_downloaded_again(self):
         cache = {}
         self.fetch(cache)

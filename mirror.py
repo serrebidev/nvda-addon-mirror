@@ -718,6 +718,13 @@ def clean_text(text):
     return t.strip()
 
 
+def _check_download_complete(response):
+    # HTTPResponse.read(n) can return EOF with Content-Length bytes still owed.
+    remaining = getattr(response, "length", None)
+    if isinstance(remaining, int) and remaining > 0:
+        raise OSError(f"download ended {remaining} bytes early")
+
+
 def sha256_stream(url, timeout=120, validators=None, capture_limit=0):
     """Stream-download url and return its digest, size, HTTP validators, body.
 
@@ -749,6 +756,7 @@ def sha256_stream(url, timeout=120, validators=None, capture_limit=0):
                 )
             chunk = resp.read(256 * 1024)
             if not chunk:
+                _check_download_complete(resp)
                 break
             digest.update(chunk)
             size += len(chunk)
@@ -1113,7 +1121,7 @@ def cached_download(entry, cached=None, force=False, now=None, capture_limit=0,
                 # waiting for a stream would leave its ID wrong for good.
                 _fill_manifest_by_range(refreshed, entry["download_url"])
             return refreshed, None
-    except (URLError, OSError) as exc:
+    except (URLError, OSError, http.client.HTTPException) as exc:
         error = str(exc)
         host_unavailable = True
     else:
@@ -1159,13 +1167,14 @@ def cached_download(entry, cached=None, force=False, now=None, capture_limit=0,
                 # never publish it again.
                 error = "not an NVDA add-on bundle (no manifest name)"
                 log(f"{error}: {entry['download_url']}")
-                return {"version": version, "error": error,
-                        "next_check": now + DOWNLOAD_RECHECK_SECONDS}, error
+                failed = {"version": version, "error": error,
+                          "next_check": now + DOWNLOAD_RECHECK_SECONDS}
+                return (failed if usable else with_claim(failed)), error
         return record, None
     # Failing to reach a host says nothing about a file already verified for
     # this version, so it stays published, backed off, until the grace period
     # ends. Never trust a changed version, a missing file or a forced refresh.
-    if host_unavailable and usable and same_version and not force:
+    if host_unavailable and usable and same_version and not force and not cached.get("error"):
         failing_since = cached.get("failing_since", now)
         if now - failing_since < DOWNLOAD_OUTAGE_GRACE_SECONDS:
             log(f"Keeping verified hash, host unavailable ({error}): "
@@ -1176,6 +1185,8 @@ def cached_download(entry, cached=None, force=False, now=None, capture_limit=0,
             return held, None
     # Keep previous validators only for the same catalog version.
     failed = dict(cached) if same_version else {}
+    if not usable:
+        failed = with_claim(failed)
     failed.update(version=version, error=error,
                   next_check=now + DOWNLOAD_RETRY_SECONDS)
     return failed, error
@@ -5970,8 +5981,10 @@ def clamav_voice_scans(voices, downloads, now, clamscan=None, save=None):
 
     # Opt-in: only the Mac's worker sets it, so tests and dev runs never download.
     clamscan = clamscan or os.environ.get("MIRROR_CLAMSCAN", "").strip()
-    todo = [row for row in sorted(voices, key=lambda row: not is_english_voice(row))
-            if (row.get("URL") or "").startswith("https://") and due(row)]
+    todo = {}
+    for row in sorted(voices, key=lambda row: not is_english_voice(row)):
+        if (row.get("URL") or "").startswith("https://") and due(row):
+            todo.setdefault(row["URL"], row)
     if not todo or not clamscan:
         return changed
     database = clamav_database(clamscan, now)
@@ -5981,10 +5994,9 @@ def clamav_voice_scans(voices, downloads, now, clamscan=None, save=None):
     counts = {}
     folder = tempfile.mkdtemp(prefix="voice-scan-")
     try:
-        for row in todo:
+        for url, row in todo.items():
             if time.monotonic() >= deadline:
                 break
-            url = row["URL"]
             path = os.path.join(folder, "voice.nvda-addon")
             digest, size = hashlib.sha256(), 0
             try:
@@ -5994,6 +6006,8 @@ def clamav_voice_scans(voices, downloads, now, clamscan=None, save=None):
                         size += len(chunk)
                         digest.update(chunk)
                         f.write(chunk)
+                    if size <= CLAMAV_MAX_BYTES:
+                        _check_download_complete(response)
                 complete = size <= CLAMAV_MAX_BYTES
                 manifest = _zip_manifest(path) if complete else ""
                 # Too big for ClamAV: recorded unscanned, not downloaded again.

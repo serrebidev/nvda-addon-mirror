@@ -1,3 +1,4 @@
+import http.client
 import io
 import tempfile
 import unittest
@@ -135,6 +136,33 @@ class DownloadCacheTests(unittest.TestCase):
             record, failure = mirror.cached_download(self.entry, cached, now=201 + grace)
         self.assertIn("timed out", failure)
         self.assertIn("timed out", record["error"])
+
+    def test_timeout_cannot_revive_a_missing_file(self):
+        with mock.patch.object(mirror, "sha256_stream",
+                               side_effect=[self._http_error(404), TimeoutError("offline")]):
+            missing, _ = mirror.cached_download(self.entry, self.cached, now=201)
+            _, failure = mirror.cached_download(self.entry, missing, now=missing["next_check"])
+        self.assertIsNotNone(failure)
+
+    def test_interrupted_downloads_keep_the_verified_hash(self):
+        for end in (b"", http.client.IncompleteRead(b"")):
+            response = mock.MagicMock()
+            response.__enter__.return_value = response
+            response.length = 5
+            response.read.side_effect = [b"partial", end]
+            with mock.patch.object(mirror, "urlopen", return_value=response):
+                record, error = mirror.cached_download(self.entry, self.cached, now=201)
+            self.assertIsNone(error)
+            self.assertEqual(self.cached["sha256"], record["sha256"])
+            self.assertEqual(201, record["failing_since"])
+
+    def test_conflicting_versions_respect_failure_backoff(self):
+        with mock.patch.object(mirror, "sha256_stream", side_effect=TimeoutError("offline")) as download:
+            record = None
+            for version in ("1", "2", "1", "2"):
+                record, error = mirror.cached_download(dict(self.entry, version=version), record, now=201)
+                self.assertIsNotNone(error)
+            self.assertEqual(2, download.call_count)
 
     def test_recovery_ends_the_outage(self):
         cached = dict(self.cached, failing_since=150)
