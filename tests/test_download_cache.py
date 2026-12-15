@@ -42,6 +42,30 @@ class DownloadCacheTests(unittest.TestCase):
         self.assertEqual("b" * 64, record["sha256"])
         self.assertIsNone(error)
 
+    def test_catalogs_disagreeing_on_a_version_do_not_redownload_the_file(self):
+        """bestmidi said partialLines 0.5 and nvda.es 0.4: each looked like a
+        new release to the other, so the file was fetched twice every build."""
+        bestmidi = dict(self.entry, version="0.5")
+        es = dict(self.entry, version="0.4")
+        with mock.patch.object(mirror, "sha256_stream",
+                               return_value=("a" * 64, 123, '"e"', None, None)) as download:
+            record = None
+            for now in (100, 200, 300):
+                for entry in (bestmidi, es):
+                    record, error = mirror.cached_download(entry, record, now=now)
+                    self.assertIsNone(error)
+        # One download for the URL, one more when the second claim first
+        # appears, then never again within the recheck window.
+        self.assertEqual(2, download.call_count)
+        self.assertEqual(["0.5", "0.4"], record["versions"])
+
+    def test_replaced_bytes_forget_the_claims_of_the_old_file(self):
+        with mock.patch.object(mirror, "sha256_stream",
+                               return_value=("b" * 64, 123, '"new"', None, None)):
+            record, _ = mirror.cached_download(dict(self.entry, version="2.0"),
+                                               dict(self.cached, versions=["1.0"]), now=100)
+        self.assertEqual(["2.0"], record["versions"])
+
     def test_304_reuses_hash_and_renews_ttl(self):
         error = HTTPError(
             self.entry["download_url"], 304, "Not modified", Message(), io.BytesIO(),
@@ -236,19 +260,57 @@ class ManifestVersionRecoveryTests(unittest.TestCase):
 
     def test_manifest_version_is_read_from_the_download_being_hashed(self):
         bundle = self._bundle('name = example\nversion = 3.2.1\n')
-        self.assertEqual("3.2.1", mirror.bundle_manifest_version(bundle))
+        self.assertEqual("3.2.1", mirror.bundle_manifest_facts(bundle)["manifest_version"])
 
     def test_unreadable_bundles_yield_no_version_instead_of_raising(self):
         for raw in (b"", b"not a zip", self._bundle("name = example\n")):
-            self.assertEqual("", mirror.bundle_manifest_version(raw))
+            self.assertEqual("", mirror.bundle_manifest_facts(raw)["manifest_version"])
 
     def test_manifest_name_is_read_from_the_download_being_hashed(self):
         bundle = self._bundle('name = "reloqCExperimental"\nversion = 1.0.1\n')
-        self.assertEqual("reloqCExperimental", mirror.bundle_manifest_name(bundle))
+        self.assertEqual("reloqCExperimental", mirror.bundle_manifest_facts(bundle)["manifest_name"])
 
     def test_unreadable_bundles_yield_no_manifest_name_instead_of_raising(self):
         for raw in (b"", None, b"not a zip", self._bundle("version = 1.0\n")):
-            self.assertEqual("", mirror.bundle_manifest_name(raw))
+            self.assertEqual("", mirror.bundle_manifest_facts(raw)["manifest_name"])
+
+    def _damaged_bundles(self):
+        """A corrupt deflate stream, an encrypted manifest and a zip bomb."""
+        raw = io.BytesIO()
+        with zipfile.ZipFile(raw, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("manifest.ini", "name = example\nversion = 1.0\n" * 50)
+        good = raw.getvalue()
+        corrupt = bytearray(good)
+        start = 30 + len("manifest.ini")
+        for i in range(start + 2, start + 12):
+            corrupt[i] ^= 0xFF
+        encrypted = bytearray(good)
+        encrypted[6] |= 1
+        encrypted[encrypted.rfind(b"PK\x01\x02") + 8] |= 1
+        raw = io.BytesIO()
+        with zipfile.ZipFile(raw, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("manifest.ini", b"name = bomb\n" + b" " * (mirror.MANIFEST_MAX_BYTES + 1))
+        return {"corrupt": bytes(corrupt), "encrypted": bytes(encrypted), "bomb": raw.getvalue()}
+
+    def test_damaged_bundles_read_as_nothing_instead_of_raising(self):
+        for kind, raw in self._damaged_bundles().items():
+            with self.subTest(kind):
+                facts = mirror.bundle_manifest_facts(raw)
+                self.assertEqual("", facts["manifest_name"])
+                self.assertNotIn("manifest_last_tested", facts)
+
+    def test_a_damaged_download_is_rejected_without_stopping_the_build(self):
+        for kind, raw in self._damaged_bundles().items():
+            with self.subTest(kind), mock.patch.object(
+                mirror, "sha256_stream",
+                return_value=("a" * 64, len(raw), None, None, raw),
+            ):
+                record, error = mirror.cached_download(
+                    {"download_url": self.URL, "version": "1.0"}, now=100,
+                    capture_limit=mirror.MANIFEST_CAPTURE_LIMIT,
+                )
+                self.assertIn("no manifest name", error)
+                self.assertEqual(100 + mirror.DOWNLOAD_RECHECK_SECONDS, record["next_check"])
 
     def test_manifest_name_is_cached_with_the_download(self):
         bundle = self._bundle('name = example\nversion = 3.2.1\n')
@@ -281,7 +343,7 @@ class ManifestVersionRecoveryTests(unittest.TestCase):
         opened.assert_called_once()
         self.assertEqual(len(bundle), size)
         self.assertEqual(bundle, body)
-        self.assertEqual("3.2.1", mirror.bundle_manifest_version(body))
+        self.assertEqual("3.2.1", mirror.bundle_manifest_facts(body)["manifest_version"])
 
     def test_oversized_downloads_are_hashed_without_being_buffered(self):
         response = mock.MagicMock()

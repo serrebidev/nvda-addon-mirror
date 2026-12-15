@@ -15,6 +15,11 @@ re-downloads look like abuse.
 - Downloads are gated by `cached_download()` — a 24h recheck, a conditional GET,
   and a 6h backoff after a failure — and by `cached_pinned_bundle()`, keyed on
   asset id, `updated_at` and size. Do not reintroduce per-run verification.
+- `cached_download()` remembers every catalog version a URL's bytes were
+  verified under (`versions`), never only the last. Catalogs disagree about
+  one file (bestmidi partialLines 0.5, nvda.es 0.4); keying on one claim made
+  each row look like a new release to the other, and 18 author files were
+  downloaded twice every build until 2026-12-14.
 - **Reading something new out of a bundle must not force a re-download.** The
   manifest version, the author's translations and the add-on's own name are all
   captured from bytes already being streamed for the SHA-256. Only a version no
@@ -56,7 +61,9 @@ re-downloads look like abuse.
   and retried, while bestmidi and the other catalogs keep listing its
   add-ons. Blocking it used to fail the whole `github_owner` source, and the
   reduced cron fallback then dropped every GitHub author. Never trade
-  catalog completeness for quiet logs.
+  catalog completeness for quiet logs. The same holds per asset: a new
+  author asset that fails (403, 451, 5xx, a damaged zip) is skipped for one
+  build by `_log_skipped_assets()`, never a source failure.
 - A timeout, 408, 429 or 5xx on a file already verified for this version keeps
   it published for `DOWNLOAD_OUTAGE_GRACE_SECONDS`. nvda.ru times out from some
   runners while its files are fine. A 404 or a changed version is rejected at

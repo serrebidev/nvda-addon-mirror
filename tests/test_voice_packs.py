@@ -295,7 +295,9 @@ class VoiceDownloadTests(unittest.TestCase):
         self.assertEqual({"major": 2023, "minor": 1, "patch": 0}, row["minNVDAVersion"])
         self.assertEqual({"major": 2026, "minor": 1, "patch": 0}, row["lastTestedVersion"])
         self.assertEqual(mirror.VOICE_SOURCE_LABEL, row["storeSource"])
-        self.assertFalse({"engine", "driver", "gender", "_download"} & set(row))
+        self.assertFalse({"engine", "driver", "gender", "_download", "scannedSha256"} & set(row))
+        # voices.json keeps sha256 "" for older helpers and names the scanned bytes.
+        self.assertEqual(("", cache[URL]["sha256"]), (self.voice["sha256"], self.voice["scannedSha256"]))
 
 
 def loadVoices():
@@ -413,6 +415,37 @@ class HelperVoiceTests(unittest.TestCase):
         owner, name, original, _replacement = plugin._sourceSupportPatches[0]
         setattr(owner, name, original)
         self.assertFalse(Downloader()._checkChecksum("f", voice))
+
+    def test_a_voice_must_match_the_bytes_the_mirror_scanned(self):
+        """A file replaced on nvda.ru after its scan is refused."""
+        class Downloader:
+            @staticmethod
+            def _checkChecksum(path, data):
+                return False
+        network = types.ModuleType("addonStore.network")
+        network.AddonFileDownloader = Downloader
+        packs = self.module.VoicePacks()
+        packs.urls = frozenset({URL, "https://nvda.ru/old.nvda-addon"})
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "voice.nvda-addon")
+            with open(path, "wb") as f:
+                f.write(b"scanned bytes")
+            import hashlib
+            packs.hashes = {URL: hashlib.sha256(b"scanned bytes").hexdigest()}
+            with mock.patch.dict(sys.modules, {"addonStore.network": network}):
+                packs.patchChecksum(types.SimpleNamespace(_sourceSupportPatches=[]))
+            check = Downloader()._checkChecksum
+            self.assertTrue(check(path, types.SimpleNamespace(sha256="", URL=URL)))
+            with open(path, "wb") as f:
+                f.write(b"replaced after the scan")
+            self.assertFalse(check(path, types.SimpleNamespace(sha256="", URL=URL)))
+            # A row from a mirror that gave no hash still installs, as before.
+            self.assertTrue(check(path, types.SimpleNamespace(sha256="", URL="https://nvda.ru/old.nvda-addon")))
+
+    def test_only_a_real_scanned_hash_is_kept(self):
+        self.assertEqual(SHA, self.module.scannedHash({"scannedSha256": SHA.upper()}))
+        for value in (None, "", "abc", "z" * 64):
+            self.assertEqual("", self.module.scannedHash({"scannedSha256": value}))
 
 
 if __name__ == "__main__":

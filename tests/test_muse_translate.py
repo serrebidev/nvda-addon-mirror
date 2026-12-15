@@ -208,5 +208,90 @@ class SendMuseTests(unittest.TestCase):
         )
 
 
+class CommitAndPushTests(unittest.TestCase):
+    """Real git against a local remote, so a refused push is exercised."""
+
+    URL = "https://example.invalid/serrebi/demo.git"
+
+    def git(self, cwd, *args):
+        import subprocess
+        return subprocess.run(["git", *args], cwd=cwd, check=True,
+                              capture_output=True, text=True).stdout.strip()
+
+    def clone(self, root, remote, name):
+        path = os.path.join(root, name)
+        self.git(root, "clone", "-q", remote, path)
+        self.git(path, "config", "user.email", "test@example.invalid")
+        self.git(path, "config", "user.name", "test")
+        self.git(path, "config", f"url.{remote}.insteadOf", self.URL)
+        return path
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, self.root, True)
+        remote = os.path.join(self.root, "remote.git")
+        self.git(self.root, "init", "-q", "--bare", "-b", "main", remote)
+        seed = os.path.join(self.root, "seed")
+        self.git(self.root, "init", "-q", "-b", "main", seed)
+        self.git(seed, "config", "user.email", "test@example.invalid")
+        self.git(seed, "config", "user.name", "test")
+        self.write(seed, "translations.json", "a\n")
+        self.write(seed, "other.txt", "x\n")
+        self.git(seed, "add", ".")
+        self.git(seed, "commit", "-q", "-m", "seed")
+        self.git(seed, "push", "-q", remote, "main")
+        self.build = self.clone(self.root, remote, "build")
+        self.human = self.clone(self.root, remote, "human")
+        self.remote = remote
+
+    @staticmethod
+    def write(repo, name, text):
+        with open(os.path.join(repo, name), "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(text)
+
+    def push_from_human(self, name, text):
+        self.write(self.human, name, text)
+        self.git(self.human, "commit", "-q", "-am", "human")
+        self.git(self.human, "push", "-q", "origin", "main")
+
+    def commit_and_push(self):
+        muse_translate.commit_and_push(
+            self.build, "muse", "token", host="example.invalid", slug="serrebi/demo")
+
+    def test_a_push_after_main_moved_is_replayed_on_top(self):
+        self.push_from_human("other.txt", "y\n")
+        self.write(self.build, "translations.json", "a\nb\n")
+        self.commit_and_push()
+        self.assertEqual(["muse", "human", "seed"],
+                         self.git(self.remote, "log", "--format=%s", "main").splitlines())
+
+    def test_a_refused_push_never_leaves_the_checkout_diverged(self):
+        self.push_from_human("translations.json", "human\n")
+        self.write(self.build, "translations.json", "muse\n")
+        with self.assertRaises(RuntimeError):
+            self.commit_and_push()
+        remote_head = self.git(self.remote, "rev-parse", "main")
+        self.assertEqual(remote_head, self.git(self.build, "rev-parse", "HEAD"))
+        self.assertEqual("", self.git(self.build, "status", "--porcelain"))
+
+
+class MainCommitTests(unittest.TestCase):
+    def test_nothing_added_commits_nothing(self):
+        """git commit with nothing staged failed, so the fill read as failed."""
+        with tempfile.TemporaryDirectory() as directory:
+            findings = os.path.join(directory, "findings.json")
+            with open(findings, "w", encoding="utf-8") as handle:
+                json.dump([finding("someAddon", displayName="Nom")], handle)
+            with open(os.path.join(directory, "translations.json"), "w", encoding="utf-8") as handle:
+                json.dump({"translations": {}}, handle)
+            with mock.patch.object(muse_translate, "send_muse", return_value="{}"), \
+                    mock.patch.object(muse_translate, "parse_reply", return_value={}), \
+                    mock.patch.object(muse_translate, "commit_and_push") as commit, \
+                    mock.patch.dict(os.environ, {"FORGEJO_PUSH_TOKEN": "token"}):
+                self.assertEqual(0, muse_translate.main(
+                    [findings, "--repo", directory, "--commit"]))
+        commit.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

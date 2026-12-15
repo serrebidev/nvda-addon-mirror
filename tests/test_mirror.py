@@ -2141,7 +2141,7 @@ class GitHubOwnerTests(unittest.TestCase):
         }
 
         with mock.patch.object(mirror, "http_get", return_value=stream.getvalue()):
-            with self.assertRaises(KeyError):
+            with self.assertRaises(ValueError):
                 mirror._github_asset_entry(candidate)
 
 
@@ -2430,6 +2430,20 @@ class UnparseableCatalogVersionTests(unittest.TestCase):
                 "category": "synth-voice",
             }),
         )
+
+
+    def test_a_link_that_is_not_http_is_rejected_before_any_download(self):
+        """A schemeless link crashed the build; file:// read the build host's disk."""
+        for url in ("nvda.ru/x.nvda-addon", "file:///etc/passwd", "ftp://example.invalid/x"):
+            with self.subTest(url=url):
+                self.assertEqual("download URL is not http(s)", mirror.reject_reason({
+                    "name": "exampleAddon", "version": "1.0",
+                    "download_url": url, "source": "ru",
+                }))
+        self.assertIsNone(mirror.reject_reason({
+            "name": "exampleAddon", "version": "1.0",
+            "download_url": "HTTP://example.invalid/x.nvda-addon", "source": "ru",
+        }))
 
 
 class ChannelDuplicateTests(unittest.TestCase):

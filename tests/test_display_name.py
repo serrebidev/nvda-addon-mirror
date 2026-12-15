@@ -221,11 +221,11 @@ class ManifestSummaryCaptureTests(unittest.TestCase):
 
     def test_the_name_is_read_from_the_bundle(self):
         bundle = self._bundle('name = "objPad"\nsummary = "ObjPad"\n')
-        self.assertEqual("ObjPad", mirror.bundle_manifest_summary(bundle))
+        self.assertEqual("ObjPad", mirror.bundle_manifest_facts(bundle)["manifest_summary"])
 
     def test_unreadable_bundles_yield_nothing_instead_of_raising(self):
         for raw in (b"", None, b"not a zip", self._bundle("name = x\n")):
-            self.assertEqual("", mirror.bundle_manifest_summary(raw))
+            self.assertEqual("", mirror.bundle_manifest_facts(raw)["manifest_summary"])
 
 
 if __name__ == "__main__":

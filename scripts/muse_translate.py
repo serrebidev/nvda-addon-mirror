@@ -246,9 +246,21 @@ def commit_and_push(repo, message, token, host="git.serrebiradio.com",
 
     git("add", TRANSLATIONS_PATH)
     git("commit", "-m", message)
-    header = f"Authorization: token {token}"
-    git("-c", f"http.extraHeader={header}", "push",
-        f"https://{host}/{slug}.git", "HEAD:main")
+    auth = ("-c", f"http.extraHeader=Authorization: token {token}")
+    remote = f"https://{host}/{slug}.git"
+    try:
+        # main may have moved during the build; replay this commit on top.
+        git(*auth, "pull", "--rebase", "--autostash", remote, "main")
+        git(*auth, "push", remote, "HEAD:main")
+    except RuntimeError:
+        # Never leave the build checkout diverged: the refresh's
+        # `git pull --ff-only` would then fail on every run and keep building
+        # stale code. Drop the unpushed commit; the next run asks again.
+        subprocess.run(["git", "rebase", "--abort"], cwd=repo,
+                       capture_output=True, timeout=120, check=False)
+        git(*auth, "fetch", remote, "main")
+        git("reset", "--keep", "FETCH_HEAD")
+        raise
 
 
 def main(argv=None):
@@ -295,7 +307,9 @@ def main(argv=None):
         )
     added = apply_translations(translations_path, merged)
     print(f"added English for {len(added)} add-ons: {', '.join(added)}")
-    if args.commit:
+    # Nothing added means nothing to commit; `git commit` would fail and the
+    # refresh would report the fill as failed instead of still queued.
+    if args.commit and added:
         commit_and_push(
             args.repo,
             f"translations: English for {len(added)} queued add-ons "

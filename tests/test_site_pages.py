@@ -9,6 +9,13 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import mirror  # noqa: E402
 
 
+class EscapeTests(unittest.TestCase):
+    def test_every_html_special_character_is_escaped(self):
+        self.assertEqual("&lt;a href=&#x27;x&#x27; title=&quot;&amp;&quot;&gt;",
+                         mirror._esc("<a href='x' title=\"&\">"))
+        self.assertEqual("3", mirror._esc(3))
+
+
 class HomePageTests(unittest.TestCase):
     def test_it_offers_the_catalogs_helper_and_a_readable_build_time(self):
         stats = {"accepted": 2124, "generated_at": "2026-12-01T22:06:39.246445+00:00",

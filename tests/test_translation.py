@@ -284,12 +284,12 @@ class BundleTranslationTests(unittest.TestCase):
             archive.writestr("locale/fr/manifest.ini", 'summary = "Horloge"\n')
         self.assertEqual(
             {"fr": {"displayName": "Horloge"}},
-            mirror.bundle_locale_translations(raw.getvalue()),
+            mirror.bundle_manifest_facts(raw.getvalue())["manifest_locales"],
         )
 
     def test_unreadable_bundles_yield_nothing_instead_of_raising(self):
         for raw in (b"", None, b"not a zip"):
-            self.assertEqual({}, mirror.bundle_locale_translations(raw))
+            self.assertEqual({}, mirror.bundle_manifest_facts(raw)["manifest_locales"])
 
 if __name__ == "__main__":
     unittest.main()

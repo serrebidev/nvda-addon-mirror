@@ -40,6 +40,7 @@ from datetime import datetime, timezone, timedelta
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
 from email.utils import parsedate_to_datetime
+from html import escape as html_escape
 from urllib.parse import quote, unquote, urlencode, urlsplit, urlunsplit
 
 from helper.globalPlugins._addonStoreVersions import prereleaseChannel, versionKey
@@ -248,6 +249,11 @@ MANIFEST_CAPTURE_LIMIT = 32 * 1024 * 1024
 #: manifest.ini. The cap only stops a pathological zip from costing more.
 MANIFEST_RANGE_BLOCK = 64 * 1024
 MANIFEST_RANGE_MAX_REQUESTS = 6
+#: A real manifest.ini is a few KB. A larger declared size is a zip bomb or not
+#: an add-on, and reading it could exhaust the build host's memory.
+MANIFEST_MAX_BYTES = 1024 * 1024
+#: Distinct catalog versions remembered per download URL (see cached_download).
+VERSION_CLAIMS_KEPT = 8
 PINNED_BUNDLE_CACHE_PATH = ".bundlecache"
 
 # Newly discovered repositories cost one uncached request each, while repeat
@@ -755,82 +761,15 @@ def sha256_stream(url, timeout=120, validators=None, capture_limit=0):
     return digest.hexdigest(), size, etag, last_modified, body
 
 
-def bundle_locale_translations(raw):
-    """Return {lang: {"displayName":..., "description":...}} from a bundle.
+def _zip_text(archive, name, errors="replace"):
+    """One text member of a bundle, refusing anything over MANIFEST_MAX_BYTES.
 
-    NVDA add-ons carry their own translations at locale/<lang>/manifest.ini,
-    which is where addonHandler reads a translated summary and description
-    from. Those are the author's own words, so they beat anything this build
-    could generate.
-
-    Harvested from bytes that were already being streamed for the sha256, so
-    it costs no extra request. Returns {} for anything unreadable: a damaged
-    download simply leaves the add-on in English.
+    zipfile stops at the declared size, so checking it bounds the memory.
     """
-    if not raw:
-        return {}
-    found = {}
-    try:
-        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
-            for name in archive.namelist():
-                parts = name.split("/")
-                if (len(parts) != 3 or parts[0] != "locale"
-                        or parts[2] != "manifest.ini"):
-                    continue
-                lang = parts[1].strip()
-                if not lang or lang == "en":
-                    continue
-                try:
-                    text = archive.read(name).decode("utf-8-sig", "replace")
-                except (KeyError, OSError, ValueError):
-                    continue
-                # A translated manifest carries summary/description only; the
-                # store's displayName is the manifest's summary.
-                entry = {}
-                summary = clean_text(_manifest_value(text, "summary"))
-                description = clean_text(_manifest_value(text, "description"))
-                if summary:
-                    entry["displayName"] = summary
-                if description:
-                    entry["description"] = description
-                if entry:
-                    found[lang] = entry
-    except (zipfile.BadZipFile, OSError, ValueError):
-        return {}
-    return found
-
-
-def bundle_manifest_summary(raw):
-    """Return the name declared in a bundle's manifest.ini, or "".
-
-    manifest.ini's ``summary`` is what NVDA itself shows as the add-on's name,
-    so it is the authority when a catalog states a description instead.
-    """
-    if not raw:
-        return ""
-    try:
-        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
-            text = archive.read("manifest.ini").decode("utf-8-sig", "replace")
-    except (zipfile.BadZipFile, KeyError, OSError, ValueError):
-        return ""
-    return clean_text(_manifest_value(text, "summary"))
-
-
-def bundle_manifest_version(raw):
-    """Return the version declared in a downloaded bundle's manifest.ini.
-
-    Returns "" for anything that is not a readable add-on bundle: the caller
-    is recovering a version a catalog failed to state, so a damaged or
-    unexpected download simply leaves the catalog's own string in place.
-    """
-    if not raw:
-        return ""
-    try:
-        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
-            manifest_text = archive.read("manifest.ini").decode("utf-8-sig", "replace")
-    except (zipfile.BadZipFile, KeyError, OSError, ValueError):
-        return ""
-    return _manifest_scalar(manifest_text, "version")
+    info = archive.getinfo(name)
+    if info.file_size > MANIFEST_MAX_BYTES:
+        raise ValueError(f"{name} declares {info.file_size} bytes")
+    return archive.read(info).decode("utf-8-sig", errors)
 
 
 def _manifest_api_fields(manifest_text):
@@ -840,42 +779,65 @@ def _manifest_api_fields(manifest_text):
     }
 
 
-def bundle_manifest_api_versions(raw):
-    """Return the NVDA API versions a bundle declares, as cache-record fields.
+def bundle_manifest_facts(raw):
+    """Cache-record fields read from a downloaded bundle's manifest files.
 
-    NVDA decides whether a downloaded bundle may install from these, not from
-    the catalog row, so a catalog that disagrees offers an install that fails.
-    Returns {} for anything unreadable: nothing was learned about the bundle.
+    Read from bytes already streamed for the sha256, so it costs no request.
+    ``manifest_name`` is the add-on's identity in NVDA (installs and the
+    compatibility override are keyed by it); ``manifest_summary`` is the name
+    NVDA shows; ``manifest_version`` recovers a version a catalog failed to
+    state; ``manifest_locales`` holds the author's own translations from
+    locale/<lang>/manifest.ini ({lang: {"displayName", "description"}}). The
+    API version fields are present only when manifest.ini was read: NVDA
+    decides whether the file may install from them.
+
+    Bundles come from strangers, so any damage (a corrupt stream, an encrypted
+    member, a zip bomb) reads as "nothing learned", never as an exception
+    that would stop the build.
     """
+    facts = {"manifest_version": "", "manifest_locales": {},
+             "manifest_summary": "", "manifest_name": ""}
     if not raw:
-        return {}
+        return facts
     try:
-        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
-            text = archive.read("manifest.ini").decode("utf-8-sig", "replace")
-    except (zipfile.BadZipFile, KeyError, OSError, ValueError):
-        return {}
-    return _manifest_api_fields(text)
-
-
-def bundle_manifest_name(raw):
-    """Return the ``name`` declared in a bundle's manifest.ini, or "".
-
-    The manifest name is the add-on's real identity in NVDA: an installed
-    add-on is keyed by it, and the store's compatibility override is recorded
-    under it. A catalog that publishes anything else as the store ID (a
-    display name, another add-on's name) leaves NVDA unable to match the
-    downloaded bundle to the store entry, so a store install that needs a
-    compatibility override is rejected as "not supported" while the same
-    file installs fine by hand.
-    """
-    if not raw:
-        return ""
-    try:
-        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
-            text = archive.read("manifest.ini").decode("utf-8-sig", "replace")
-    except (zipfile.BadZipFile, KeyError, OSError, ValueError):
-        return ""
-    return _manifest_name(text)
+        archive = zipfile.ZipFile(io.BytesIO(raw))
+    except Exception:  # noqa: BLE001 - not a readable zip at all
+        return facts
+    with archive:
+        try:
+            text = _zip_text(archive, "manifest.ini")
+        except Exception:  # noqa: BLE001 - see docstring
+            text = None
+        if text is not None:
+            facts.update(
+                manifest_version=_manifest_scalar(text, "version"),
+                manifest_summary=clean_text(_manifest_value(text, "summary")),
+                manifest_name=_manifest_name(text),
+                **_manifest_api_fields(text),
+            )
+        for name in archive.namelist():
+            parts = name.split("/")
+            if len(parts) != 3 or parts[0] != "locale" or parts[2] != "manifest.ini":
+                continue
+            lang = parts[1].strip()
+            if not lang or lang == "en":
+                continue
+            try:
+                text = _zip_text(archive, name)
+            except Exception:  # noqa: BLE001 - one bad locale leaves it in English
+                continue
+            # A translated manifest carries summary/description only; the
+            # store's displayName is the manifest's summary.
+            entry = {}
+            summary = clean_text(_manifest_value(text, "summary"))
+            description = clean_text(_manifest_value(text, "description"))
+            if summary:
+                entry["displayName"] = summary
+            if description:
+                entry["description"] = description
+            if entry:
+                facts["manifest_locales"][lang] = entry
+    return facts
 
 
 class _RangeRefused(Exception):
@@ -957,10 +919,10 @@ def read_manifest_by_range(url, size, timeout=30):
         return ""
     try:
         with zipfile.ZipFile(_RangedBundle(url, size, timeout)) as archive:
-            return archive.read("manifest.ini").decode("utf-8-sig", "replace")
+            return _zip_text(archive, "manifest.ini")
     # RuntimeError: an encrypted entry, or a compression method zipfile lacks.
     except (_RangeRefused, zipfile.BadZipFile, KeyError, ValueError,
-            RuntimeError, EOFError, zlib.error) as exc:
+            RuntimeError, EOFError, NotImplementedError, zlib.error) as exc:
         log(f"No manifest by range ({exc}): {url}")
         return ""
 
@@ -1078,7 +1040,12 @@ def cached_download(entry, cached=None, force=False, now=None, capture_limit=0,
     # The catalog's own string, even once apply_manifest_claims() has corrected
     # what gets published: only a change in the catalog's claim bypasses the TTL.
     version = entry.get("catalog_version") or entry.get("version")
-    same_version = cached.get("version") == version
+    # Every catalog claim these bytes were verified under. Catalogs disagree
+    # about one file (bestmidi: partialLines 0.5, nvda.es: 0.4), and keying
+    # on a single claim made each row look like a new release to the other:
+    # 18 author files were downloaded twice every build (2026-12-14).
+    claims = cached.get("versions") or [cached.get("version")]
+    same_version = version in claims
     usable = bool(cached.get("sha256") and cached.get("size") is not None)
     # A cache written before the version was ever looked for has no answer to
     # reuse. Inspect the bundle once, then fall back to the ordinary schedule.
@@ -1118,6 +1085,11 @@ def cached_download(entry, cached=None, force=False, now=None, capture_limit=0,
             return dict(cached, version=version,
                         next_check=now + DOWNLOAD_RECHECK_SECONDS), None
     sent_validators = usable and same_version and not force and not unexamined
+
+    def with_claim(record):
+        kept = [claim for claim in claims if claim is not None and claim != version]
+        return dict(record, version=version,
+                    versions=(kept + [version])[-VERSION_CLAIMS_KEPT:])
     try:
         digest, size, etag, modified, body = sha256_stream(
             entry["download_url"],
@@ -1149,6 +1121,11 @@ def cached_download(entry, cached=None, force=False, now=None, capture_limit=0,
         record = {"sha256": digest, "size": size, "etag": etag,
                   "last_modified": modified, "version": version,
                   "next_check": now + DOWNLOAD_RECHECK_SECONDS}
+        if usable and digest == cached.get("sha256"):
+            # The same bytes: every earlier claim still describes them.
+            record = with_claim(record)
+        else:
+            record["versions"] = [version]
         # Validators were sent and the host answered with a full body anyway
         # while the bytes never changed: it ignores conditional requests, so
         # a 304 will never arrive and the hourly fresh-upload recheck would
@@ -1164,25 +1141,16 @@ def cached_download(entry, cached=None, force=False, now=None, capture_limit=0,
             # Store the answer even when it is empty: the key's presence is how
             # the next build knows this bundle has already been inspected and
             # must not be fetched again just to look for a version.
-            record["manifest_version"] = bundle_manifest_version(body)
-            # The author's own translations, taken from bytes already in hand.
+            # The author's own translations, the add-on's own name, its
+            # manifest ``name`` (the real store ID) and the API versions NVDA
+            # decides compatibility from all come from the same bytes.
             # Deliberately NOT part of the "unexamined" force-download rule:
             # a bundle is inspected for these only when it was being fetched
             # anyway, so enabling the harvest never re-downloads the whole
             # catalog at once. Coverage fills in over a day as the normal
-            # recheck TTLs expire.
-            record["manifest_locales"] = bundle_locale_translations(body)
-            # The add-on's own name, for catalogs whose summary is a
-            # description. Same free bytes as the two above.
-            record["manifest_summary"] = bundle_manifest_summary(body)
-            # The bundle's manifest ``name``: the add-on's real store ID.
-            # Catalogs (BestMidi especially) publish a display name -- or
-            # another add-on's name, when a repo ships several -- instead.
-            # Read from the same bytes; applied from the cache on a later
+            # recheck TTLs expire; names apply from the cache on a later
             # build (see apply_manifest_names), never a forced re-download.
-            record["manifest_name"] = bundle_manifest_name(body)
-            # What NVDA decides compatibility from once it has the file.
-            record.update(bundle_manifest_api_versions(body))
+            record.update(bundle_manifest_facts(body))
             if size > capture_limit:
                 _fill_manifest_by_range(record, entry["download_url"])
             elif body is not None and not record["manifest_name"]:
@@ -3631,6 +3599,17 @@ def _owner_cache_key(item):
     )
 
 
+def _log_skipped_assets(host, skipped):
+    """Log author assets left out of this build; each is retried next run.
+
+    One stranger's asset must never fail the whole source: the reduced
+    fallback build then drops every author on that host (2026-11-10 rule).
+    """
+    if skipped:
+        log(f"{host} authors: skipped {len(skipped)} assets for this build, "
+            "retried next run: " + "; ".join(skipped))
+
+
 def _github_asset_entry(candidate, source="github_owner",
                         repo_url_base="https://github.com"):
     """Download one author-owned bundle, validate its manifest, and normalize it.
@@ -3640,8 +3619,15 @@ def _github_asset_entry(candidate, source="github_owner",
     """
     raw = http_get(candidate["download_url"], timeout=120)
     digest = hashlib.sha256(raw).hexdigest()
-    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
-        manifest_text = archive.read("manifest.ini").decode("utf-8-sig")
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            # Strict, as NVDA reads it: a non-UTF-8 manifest will not install.
+            manifest_text = _zip_text(archive, "manifest.ini", errors="strict")
+    # A stranger's damaged file (corrupt stream, encrypted member, zip bomb)
+    # is an invalid bundle, recorded once, never a failure of the source.
+    except (zipfile.BadZipFile, KeyError, ValueError, RuntimeError, EOFError,
+            NotImplementedError, zlib.error) as exc:
+        raise ValueError(f"unreadable manifest.ini: {exc}") from exc
 
     name = _manifest_name(manifest_text)
     if not name or name.casefold() in _TEMPLATE_NAMES:
@@ -4241,13 +4227,17 @@ def fetch_github_owners(
         new_cache[FORGEJO_CACHE_SECTION] = old_cache[FORGEJO_CACHE_SECTION]
     entries = []
     pending = []
+    # Assets that failed for a reason that may pass (a 403, 451 or 5xx, a
+    # network fault). Nothing published came from them (a cached asset never
+    # reaches the download), so skipping one for a build loses nothing.
+    skipped = []
     reused_catalog = 0
     reused_cache = 0
     for item in candidates:
         url = item.get("download_url")
         cache_key = _owner_cache_key(item)
         if not url:
-            failures.append(f"{item.get('repo')}/{item.get('asset_name')}: no download URL")
+            skipped.append(f"{item.get('repo')}/{item.get('asset_name')}: no download URL")
             continue
         existing = existing_by_url.get(url)
         if existing is not None:
@@ -4291,7 +4281,7 @@ def fetch_github_owners(
                 new_cache[_owner_cache_key(item)] = entry
             except HTTPError as exc:
                 if exc.code not in (404, 410):
-                    failures.append(
+                    skipped.append(
                         f"{item['repo']}/{item['asset_name']}: {exc}"
                     )
                     completed += 1
@@ -4321,8 +4311,8 @@ def fetch_github_owners(
                     "asset_name": item.get("asset_name"),
                     "_repo": item.get("repo"),
                 }
-            except Exception as exc:  # noqa: BLE001 - aggregate bundle failures
-                failures.append(
+            except Exception as exc:  # noqa: BLE001 - skipped below
+                skipped.append(
                     f"{item['repo']}/{item['asset_name']}: {exc}"
                 )
             completed += 1
@@ -4332,11 +4322,7 @@ def fetch_github_owners(
     _attach_release_history(entries, candidates)
     new_cache["__discovery__"] = discovery_snapshot
     _write_github_owner_cache(new_cache, cache_path)
-    if failures:
-        raise RuntimeError(
-            "refusing to publish incomplete GitHub author add-ons: "
-            + "; ".join(failures)
-        )
+    _log_skipped_assets("GitHub", skipped)
     log(
         f"GitHub authors: reused {reused_catalog} catalog records and "
         f"{reused_cache} cached manifests; validated {len(pending)} new assets"
@@ -4583,13 +4569,17 @@ def fetch_forgejo_owners(
     new_entries = {}
     entries = []
     pending = []
+    # Assets that failed for a reason that may pass (a 403, 451 or 5xx, a
+    # network fault). Nothing published came from them (a cached asset never
+    # reaches the download), so skipping one for a build loses nothing.
+    skipped = []
     reused_catalog = 0
     reused_cache = 0
     for item in candidates:
         url = item.get("download_url")
         cache_key = _owner_cache_key(item)
         if not url:
-            failures.append(f"{item.get('repo')}/{item.get('asset_name')}: no download URL")
+            skipped.append(f"{item.get('repo')}/{item.get('asset_name')}: no download URL")
             continue
         existing = existing_by_url.get(url)
         if existing is not None:
@@ -4632,7 +4622,7 @@ def fetch_forgejo_owners(
                 new_entries[_owner_cache_key(item)] = entry
             except HTTPError as exc:
                 if exc.code not in (404, 410):
-                    failures.append(
+                    skipped.append(
                         f"{item['repo']}/{item['asset_name']}: {exc}"
                     )
                     continue
@@ -4659,8 +4649,8 @@ def fetch_forgejo_owners(
                     "asset_name": item.get("asset_name"),
                     "_repo": f"forgejo:{item.get('repo')}",
                 }
-            except Exception as exc:  # noqa: BLE001 - aggregate bundle failures
-                failures.append(
+            except Exception as exc:  # noqa: BLE001 - skipped below
+                skipped.append(
                     f"{item['repo']}/{item['asset_name']}: {exc}"
                 )
     new_cache = {
@@ -4674,11 +4664,7 @@ def fetch_forgejo_owners(
         "entries": new_entries,
     }
     _write_github_owner_cache(new_cache, cache_path)
-    if failures:
-        raise RuntimeError(
-            "refusing to publish incomplete Forgejo author add-ons: "
-            + "; ".join(failures)
-        )
+    _log_skipped_assets("Forgejo", skipped)
     log(
         f"Forgejo authors: reused {reused_catalog} catalog records and "
         f"{reused_cache} cached manifests; validated {len(pending)} new assets"
@@ -5042,7 +5028,6 @@ def voice_records(entries):
 
 
 def _build_voices_html(records, waiting=0):
-    import html as html_lib
     sections = {}
     for record in records:
         sections.setdefault(record["engine"], []).append(record)
@@ -5059,14 +5044,14 @@ def _build_voices_html(records, waiting=0):
             elif (record.get("clamav") or {}).get("result") == "clean":
                 details.append("ClamAV: clean, VirusTotal scan pending")
             items.append(
-                f"<li><a href='{html_lib.escape(record['URL'], quote=True)}'>"
-                f"{html_lib.escape(record['displayName'])}</a>"
-                + "".join(f", {html_lib.escape(part)}" for part in details if part)
+                f"<li><a href='{_esc(record['URL'])}'>"
+                f"{_esc(record['displayName'])}</a>"
+                + "".join(f", {_esc(part)}" for part in details if part)
                 + "</li>"
             )
-        needs = (f"<p>Needs the {html_lib.escape(driver)} add-on installed first.</p>"
+        needs = (f"<p>Needs the {_esc(driver)} add-on installed first.</p>"
                  if driver else "")
-        parts.append(f"<section><h2>{html_lib.escape(engine)} ({len(rows)})</h2>{needs}"
+        parts.append(f"<section><h2>{_esc(engine)} ({len(rows)})</h2>{needs}"
                      f"<ul>{''.join(items)}</ul></section>")
     return f"""<!doctype html>
 <html lang="en">
@@ -5147,7 +5132,8 @@ def voice_catalog_rows(records, taken):
             continue
         taken.add(name.casefold())
         row = {k: v for k, v in record.items()
-               if not k.startswith("_") and k not in ("engine", "driver", "gender")}
+               if not k.startswith("_")
+               and k not in ("engine", "driver", "gender", "scannedSha256")}
         row["addonId"] = name
         row["sha256"] = download["sha256"]
         version = (download.get("manifest_version") or "").strip()
@@ -5229,6 +5215,10 @@ def reject_reason(entry):
     # with the original text preserved for display.
     if not download_url:
         return "no download_url"
+    # A schemeless link crashed the build (urllib's ValueError); file:// read
+    # the build host's own disk. NVDA downloads only over HTTP.
+    if not download_url.lower().startswith(("https://", "http://")):
+        return "download URL is not http(s)"
     return None
 
 
@@ -5944,8 +5934,9 @@ def _voice_download(downloads, row):
 def _zip_manifest(path):
     try:
         with zipfile.ZipFile(path) as archive:
-            return archive.read("manifest.ini").decode("utf-8-sig", "replace")
-    except (zipfile.BadZipFile, KeyError, OSError, ValueError, RuntimeError, EOFError, zlib.error):
+            return _zip_text(archive, "manifest.ini")
+    except (zipfile.BadZipFile, KeyError, OSError, ValueError, RuntimeError, EOFError,
+            NotImplementedError, zlib.error):
         return ""
 
 
@@ -6071,6 +6062,10 @@ def attach_voice_scans(voices, cache, downloads=None):
         # VirusTotal's answer for the bytes we hashed, else for what it fetched.
         sha = download.get("sha256") or (cache.get("url:" + (row.get("URL") or "")) or {}).get("sha256")
         scan = _vt_scan_result(sha, cache.get(sha)) if sha else None
+        if sha:
+            # The bytes the verdict is about. sha256 stays "" for older
+            # helpers; 1.21.2+ refuse a download that does not match this.
+            row["scannedSha256"] = sha.lower()
         if scan:
             row["scanResults"] = scan
             row["vtScanUrl"] = scan["vtScanUrl"]
@@ -6963,13 +6958,7 @@ def localize_catalog(output, lang, official, authored):
 
 
 def _esc(text):
-    return (
-        str(text)
-        .replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
-        .replace('"', "&quot;")
-    )
+    return html_escape(str(text))
 
 
 def build_rejected_page(rejected, stats):

@@ -322,6 +322,34 @@ class ForgejoFetchTests(unittest.TestCase):
                 ):
                     mirror.fetch_forgejo_owners(config_path, cache_path)
 
+    def test_a_failing_asset_is_skipped_for_one_build_not_fatal(self):
+        """One asset's 451 or 5xx used to fail the whole source every build."""
+        raw = bundle_bytes(version="1.2")
+        calls = []
+
+        def download(url, timeout=120, headers=None):
+            calls.append(url)
+            if len(calls) == 1:
+                raise http_error(url, 451, "Unavailable For Legal Reasons")
+            return raw
+
+        with tempfile.TemporaryDirectory() as directory:
+            config_path = self.write_config(directory)
+            cache_path = os.path.join(directory, "cache.json")
+            with mock.patch.object(
+                mirror, "_forgejo_json_conditional",
+                return_value=(forgejo_releases(), None, False),
+            ), mock.patch.object(mirror, "http_get", side_effect=download), \
+                    mock.patch.object(mirror, "log") as logged:
+                entries = mirror.fetch_forgejo_owners(config_path, cache_path)
+            with open(cache_path, encoding="utf-8") as cache_file:
+                written = json.load(cache_file)
+        self.assertEqual(1, len(entries))
+        self.assertEqual([], mirror.FORGEJO_OWNER_REJECTIONS)
+        # Not remembered as invalid: the next build retries it.
+        self.assertEqual(1, len(written[mirror.FORGEJO_CACHE_SECTION]["entries"]))
+        self.assertTrue(any("skipped 1 assets" in str(call) for call in logged.call_args_list))
+
     def test_gone_asset_is_rejected_not_fatal(self):
         with tempfile.TemporaryDirectory() as directory:
             config_path = self.write_config(directory)
