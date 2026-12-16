@@ -5682,6 +5682,9 @@
     },
     "synthe3_ng": {
       "description": "French speech synthesis Michel, native C engine and NVDA audio output."
+    },
+    "identificadorMusica": {
+      "description": "Identifies ambient music, music files and Windows metadata."
     }
   }
 }
