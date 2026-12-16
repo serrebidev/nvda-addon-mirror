@@ -5676,6 +5676,9 @@
     },
     "ailin": {
       "summary": "Ailin - Bilingual Persian & English Neural TTS, AKA Ailin (آیلین) - Bilingual Persian & English Neural TTS"
+    },
+    "zoomChatHelper": {
+      "description": "Improves accessibility and productivity in Zoom Workplace chat (outside meetings): commands to reply to, quote, forward and mark messages as unread, copy the text or the link of a message, attach files, read reactions, navigate through threaded replies, read capital letters and punctuation in text boxes and go to the conversation bar, navigate by page, day and unread messages, and record and listen to voice messages and download attachments. Requires Zoom in Brazilian Portuguese."
     }
   }
 }
