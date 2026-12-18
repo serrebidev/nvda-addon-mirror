@@ -5689,6 +5689,9 @@
     "leoDescriptor": {
       "summary": "Leo Descriptor: describe images with artificial intelligence, AKA Leo Descriptor: describe imágenes con inteligencia artificial",
       "description": "Leo Descriptor is an NVDA add-on that, with the help of Leo, an artificial intelligence, can describe any type of image on your computer, whether full screen, a focused image, loading it from the library, taking a photograph with the camera at the moment or reading a document, sheet, ticket or receipt with the camera, without saving the photograph on the computer. It allows you to chat with Leo about each image, ask him by voice within the chat, attach more images to the same chat, choose the level of detail of the responses and save the conversation history. It works over the internet with Gemini, from Google, using a free key from Google AI Studio. Requires NVDA 2026.1 or a higher version."
+    },
+    "killaSchermo": {
+      "description": "Describes with artificial intelligence what NVDA cannot read: images, graphics, icons, unnamed buttons and entire windows. You can ask questions about the description and give a name to unnamed buttons. Uses Google Gemini, with Windows OCR as a fallback. A Killa Records project."
     }
   }
 }
