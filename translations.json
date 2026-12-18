@@ -5695,6 +5695,9 @@
     },
     "opencodeNvda": {
       "description": "Add-on that makes OpenCode Desktop 2.x (Rune) usable with screen readers: navigates the timeline through the UIA tree (text cursor line by line, with non-intrusive detection and activation of interleaved buttons such as «Reasoning» and «Compacted» through ExpandCollapsePattern and geometry, without taking the logical focus away from the timeline; snapshot of the visible groups as an alternative) and uses the local OpenCode API as a fallback virtual timeline and to send messages, check the session status, list sessions and copy replies."
+    },
+    "hamdelLabels": {
+      "description": "Give names to unlabeled buttons and controls in Windows programs with NVDA+Shift+L, and share them as .hlabels files. Give names to unnamed controls in Windows programs and share the labels."
     }
   }
 }
