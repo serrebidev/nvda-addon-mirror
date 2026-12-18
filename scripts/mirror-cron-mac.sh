@@ -243,7 +243,9 @@ for finding in json.load(open("findings.json")):
 fi
 
 log "deploying to $DEPLOY_HOST:$WEBROOT"
-if ! rsync -a --delete --exclude '.well-known' \
+# The site is 3 GB of JSON and this uplink also carries two live streams:
+# uncompressed, a deploy took 20 minutes and starved them (2026-12-17).
+if ! rsync -az --bwlimit=250 --delete --exclude '.well-known' \
     -e "ssh -i $DEPLOY_KEY -o BatchMode=yes" \
     public/ "$DEPLOY_HOST:$WEBROOT"/; then
     log "DEPLOY FAILED"
