@@ -5692,6 +5692,9 @@
     },
     "killaSchermo": {
       "description": "Describes with artificial intelligence what NVDA cannot read: images, graphics, icons, unnamed buttons and entire windows. You can ask questions about the description and give a name to unnamed buttons. Uses Google Gemini, with Windows OCR as a fallback. A Killa Records project."
+    },
+    "opencodeNvda": {
+      "description": "Add-on that makes OpenCode Desktop 2.x (Rune) usable with screen readers: navigates the timeline through the UIA tree (text cursor line by line, with non-intrusive detection and activation of interleaved buttons such as «Reasoning» and «Compacted» through ExpandCollapsePattern and geometry, without taking the logical focus away from the timeline; snapshot of the visible groups as an alternative) and uses the local OpenCode API as a fallback virtual timeline and to send messages, check the session status, list sessions and copy replies."
     }
   }
 }
