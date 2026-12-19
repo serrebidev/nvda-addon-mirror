@@ -5698,6 +5698,9 @@
     },
     "hamdelLabels": {
       "description": "Give names to unlabeled buttons and controls in Windows programs with NVDA+Shift+L, and share them as .hlabels files. Give names to unnamed controls in Windows programs and share the labels."
+    },
+    "geminiDescriber": {
+      "description": "Describes the image of the navigator object using Google Gemini, including a transcription of the visible text, and shows the result in a browsable window. Requires a Gemini API key, set in NVDA settings. Default command: NVDA+Shift+G."
     }
   }
 }
