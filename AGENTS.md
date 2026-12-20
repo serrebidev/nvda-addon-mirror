@@ -122,7 +122,7 @@ Catalog feeds are not authoritative about channels either. nvda-addons.ru marks
 89% of its links "Dev", so a pre-release label from it is honoured only when the
 version string corroborates it.
 
-## Newest release wins; VirusTotal covers what the store did not scan
+## Newest release wins; VirusTotal and ClamAV cover what the store did not scan
 
 Since 2026-11-10 `dedupe()` picks the newest version from any source; source
 priority only breaks ties. A pin still beats everything, and a Forgejo
@@ -148,6 +148,23 @@ VirusTotal fetched, and only a file it fetched as other bytes (or not at all)
 waits `VT_UNREACHABLE_SECONDS`. Most "pending" files were scanned long ago and
 just never re-asked (sampled 2026-12-01), so never back off without that proof. A brief hold-until-scanned design was
 tried and reverted the same day.
+
+ClamAV also scans add-ons (owner, 2026-12-20): an add-on is virus free when
+at least one scanner has cleared it and neither has flagged it; one scanner
+is enough, and a flag from either overrides a clearance from the other.
+`clamav_addon_scanner()` runs only when `MIRROR_CLAMSCAN` is set (the
+refresh env file sets it; the refresh's test step unsets it). It scans only
+bytes a build was already downloading for the SHA-256 (the capture inside
+`cached_download()`), never a download of its own, and caches the verdict
+per SHA-256 in `.bundlecache/clamavAddons.json`, so each distinct file is
+scanned once, ever. A body the capture did not hold (over
+`MANIFEST_CAPTURE_LIMIT`, or over ClamAV's own ceiling) earns no verdict,
+never a "clean". `virustotal_gate()` attaches a cached verdict to its row
+as a `clamav` object in the voice shape (`result`, `signatures`,
+`database`, `checked`) and drops an `infected` file exactly like a
+VirusTotal flag. Official-store rows are never downloaded, so they never
+carry the mark; that exception stands, and their scan state stays
+VirusTotal's and the store's alone. VirusTotal scanning is unchanged.
 
 bestmidi's `download_size_bytes` (`catalog_size`) differing from the cached
 size means the author replaced the file under the same URL; the build then
@@ -219,7 +236,8 @@ SHA-256 and submits the URL when it has never seen the bytes; a voice not
 downloaded yet is found by URL (`urls/{id}` gives the fetched SHA-256).
 VirusTotal spends only calls left once no add-on file is due. A ClamAV
 verdict is never written as `scanResults`: NVDA shows that field as
-VirusTotal's.
+VirusTotal's. Add-on rows carry their ClamAV verdict in a `clamav` field of
+the same shape (see the VirusTotal section above).
 
 Listed voices go to `voices.json`/`voices.html`, and `voice_catalog_rows()`
 makes each downloaded one a store row with its real SHA-256 and its

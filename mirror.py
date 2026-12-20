@@ -1024,7 +1024,7 @@ def _fresh_upload_recheck_due(cached, usable, same_version, now):
 
 
 def cached_download(entry, cached=None, force=False, now=None, capture_limit=0,
-                    inspect=False):
+                    inspect=False, clamav=None):
     """Return (cache record, error), with no package request between daily checks.
 
     A changed catalog version bypasses the TTL. Conditional GET handles both
@@ -1041,6 +1041,12 @@ def cached_download(entry, cached=None, force=False, now=None, capture_limit=0,
     where the add-on is otherwise unpublishable. Everything else waits for the
     ordinary recheck schedule: turning a new capture into a forced refresh
     would re-download the entire catalog in a single build.
+
+    ``clamav`` is a scanner from clamav_addon_scanner(): the captured bytes
+    are scanned once per SHA-256 and the verdict cached, so a file the build
+    was fetching anyway earns its ClamAV mark without a second download. A
+    body that was not captured (over the capture limit) is never scanned
+    and never marked.
     """
     now = time.time() if now is None else now
     cached = cached if isinstance(cached, dict) else {}
@@ -1170,6 +1176,8 @@ def cached_download(entry, cached=None, force=False, now=None, capture_limit=0,
                 failed = {"version": version, "error": error,
                           "next_check": now + DOWNLOAD_RECHECK_SECONDS}
                 return (failed if usable else with_claim(failed)), error
+        if clamav is not None:
+            clamav_scan_captured(clamav, digest, body, now)
         return record, None
     # Failing to reach a host says nothing about a file already verified for
     # this version, so it stays published, backed off, until the grace period
@@ -5529,6 +5537,12 @@ def transform(entry, sha256):
     if scan:
         obj["scanResults"] = scan
         obj["vtScanUrl"] = scan["vtScanUrl"]
+    # Brandon's rule (2026-12-20): a clean ClamAV verdict marks the add-on
+    # virus free, in its own field. NVDA reads scanResults as VirusTotal's
+    # answer, so a ClamAV verdict is never written there.
+    clam = entry.get("clamav")
+    if clam:
+        obj["clamav"] = clam
 
     return obj
 
@@ -5914,6 +5928,70 @@ def clamav_scan_file(clamscan, path):
     return "infected", [name for name in found if not name.startswith(CLAMAV_INCOMPLETE)]
 
 
+#: Per-SHA-256 ClamAV verdicts for add-on packages, beside the VT cache.
+CLAMAV_ADDONS_PATH = os.path.join(PINNED_BUNDLE_CACHE_PATH, "clamavAddons.json")
+
+
+def clamav_addon_scanner(cache, now, clamscan=None):
+    """A scanner for add-on bytes the build already downloads, or None.
+
+    Opt-in through MIRROR_CLAMSCAN, exactly like the voice worker, so tests
+    and dev runs never scan. Signatures older than CLAMAV_MAX_DB_AGE_SECONDS
+    scan nothing. ``cache`` is the verdict cache from CLAMAV_ADDONS_PATH,
+    keyed by SHA-256: each distinct file is scanned at most once, however
+    many URLs serve it or builds publish it.
+    """
+    clamscan = clamscan or os.environ.get("MIRROR_CLAMSCAN", "").strip()
+    if not clamscan:
+        return None
+    database = clamav_database(clamscan, now)
+    if not database:
+        return None
+    return {"clamscan": clamscan, "database": database, "cache": cache,
+            "deadline": time.monotonic() + CLAMAV_SECONDS_PER_RUN,
+            "lock": threading.Lock(), "changed": False, "failed": False}
+
+
+def clamav_scan_captured(scanner, sha256, body, now):
+    """Scan bytes a download already captured; cache the verdict by hash.
+
+    Only a complete captured body is scanned. A bundle the capture did not
+    hold (over the capture limit, or over ClamAV's own ceiling) gets no
+    record, never a "clean" it did not earn. A clamscan failure stops
+    scanning for the rest of the build, like the voice worker.
+    """
+    if not scanner or scanner["failed"] or not body:
+        return
+    sha = (sha256 or "").lower()
+    cache = scanner["cache"]
+    if not sha or sha in cache or len(body) > CLAMAV_MAX_BYTES:
+        return
+    with scanner["lock"]:
+        if sha in cache or scanner["failed"]:
+            return
+        if time.monotonic() >= scanner["deadline"]:
+            return
+        import tempfile
+        fd, path = tempfile.mkstemp(prefix="addon-scan-", suffix=".nvda-addon")
+        try:
+            with os.fdopen(fd, "wb") as f:
+                f.write(body)
+            verdict = clamav_scan_file(scanner["clamscan"], path)
+        finally:
+            if os.path.exists(path):
+                os.remove(path)
+        if verdict is None:
+            log("ClamAV: clamscan failed a scan; add-ons wait for a later build")
+            scanner["failed"] = True
+            return
+        result, signatures = verdict
+        cache[sha] = {"checked": now, "result": result,
+                      "signatures": signatures, "database": scanner["database"]}
+        scanner["changed"] = True
+        if result == "infected":
+            log(f"ClamAV: add-on file {sha} flagged: {', '.join(signatures)}")
+
+
 def _save_json_atomic(path, data):
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     with open(path + ".tmp", "w", encoding="utf-8") as f:
@@ -6090,13 +6168,20 @@ def attach_voice_scans(voices, cache, downloads=None):
     log(f"VirusTotal: {scanned}/{len(voices)} voice packs scanned")
 
 
-def virustotal_gate(results, previous, voices=()):
-    """Scan (entry, digest, size) results; drop what VirusTotal flags.
+def virustotal_gate(results, previous, voices=(), clamav_cache=None):
+    """Scan (entry, digest, size) results; drop what either scanner flags.
 
     Returns (kept results, rejection rows). Every file publishes at once (the
     owner's call, 2026-11-10); a file VT_MALICIOUS_BLOCK or more engines call
     malicious is removed in the first build that has the verdict. Files the
     last build did not publish are asked about before the backfill.
+
+    ``clamav_cache`` is the per-SHA-256 verdict cache filled by
+    clamav_scan_captured() (owner, 2026-12-20): a cached verdict is attached
+    to its entry as ``clamav`` so the published row carries the mark, and an
+    "infected" verdict removes the file exactly like a VirusTotal flag.
+    One scanner clearing a file is enough to mark it virus free; either
+    scanner flagging it removes it.
     """
     for e, digest, _size in results:
         e.setdefault("sha256", digest)
@@ -6106,17 +6191,29 @@ def virustotal_gate(results, previous, voices=()):
         if e.get("source") not in VT_EXEMPT_SOURCES
         and e["sha256"].lower() not in published_shas
     }
-    flagged = {id(e) for e in virustotal_scans(
-        [e for e, _d, _s in results], priority=new_files, voices=voices)}
+    reasons = {}
+    for e in virustotal_scans(
+            [e for e, _d, _s in results], priority=new_files, voices=voices):
+        stats = e["scan_results"]["virusTotal"][0]["last_analysis_stats"]
+        reasons[id(e)] = (f"VirusTotal: {stats.get('malicious')} engines "
+                          "flag it as malicious")
+    if clamav_cache is not None:
+        for e, digest, _size in results:
+            record = clamav_cache.get((digest or "").lower())
+            if not isinstance(record, dict) or not record.get("result"):
+                continue
+            e["clamav"] = {key: record[key] for key in
+                           ("result", "signatures", "database", "checked")
+                           if key in record}
+            if record["result"] == "infected" and id(e) not in reasons:
+                reasons[id(e)] = "ClamAV: " + ", ".join(record.get("signatures") or [])
     kept, held = [], []
     for item in results:
         e = item[0]
-        if id(e) in flagged:
-            stats = e["scan_results"]["virusTotal"][0]["last_analysis_stats"]
+        if id(e) in reasons:
             held.append({
                 "addonId": e.get("name"), "source": e.get("source"),
-                "reason": (f"VirusTotal: {stats.get('malicious')} engines "
-                           "flag it as malicious"),
+                "reason": reasons[id(e)],
             })
         else:
             kept.append(item)
@@ -7933,6 +8030,12 @@ def main():
                 queued_ids.add(id(e))
 
     # 4. Download + hash (with persistent, resumable cache).
+    # ClamAV marks ride on the same downloads: the scanner is opt-in through
+    # MIRROR_CLAMSCAN (the refresh env sets it; the test step unsets it), and
+    # verdicts are cached per SHA-256 so each file is scanned once, ever.
+    clamav_cache = load_json_cache(CLAMAV_ADDONS_PATH)
+    clamav_scanner = None if args.skip_download else clamav_addon_scanner(
+        clamav_cache, time.time())
     cache_lock = threading.Lock()
     download_locks = {e["download_url"]: threading.Lock() for e in todo}
     completed_count = 0
@@ -7948,6 +8051,11 @@ def main():
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(snapshot, f)
         os.replace(tmp, args.hashcache)
+
+    def flush_clamav():
+        if clamav_scanner and clamav_scanner["changed"]:
+            _save_json_atomic(CLAMAV_ADDONS_PATH, clamav_cache)
+            clamav_scanner["changed"] = False
 
     def hash_one(e):
         url = e["download_url"]
@@ -7993,6 +8101,7 @@ def main():
                 # asking the host for the file a second time.
                 capture_limit=MANIFEST_CAPTURE_LIMIT,
                 inspect=needs_version,
+                clamav=clamav_scanner,
             )
             claimed = e.get("catalog_size")
             if claimed and claimed != cached.get("size"):
@@ -8030,7 +8139,9 @@ def main():
             completed_count += 1
             if completed_count % FLUSH_EVERY == 0:
                 flush_cache()
+                flush_clamav()
     flush_cache()
+    flush_clamav()
 
     log(f"Hashed {len(results)}, download-failed {len(download_failed)}")
 
@@ -8075,8 +8186,14 @@ def main():
         except (OSError, ValueError):
             previous = []
         results, held = virustotal_gate(
-            results, previous if isinstance(previous, list) else [], voices or ())
+            results, previous if isinstance(previous, list) else [], voices or (),
+            clamav_cache=clamav_cache)
         rejected.extend(held)
+        marked = sum(1 for e, _d, _s in results if e.get("clamav"))
+        if marked:
+            clean = sum(1 for e, _d, _s in results
+                        if (e.get("clamav") or {}).get("result") == "clean")
+            log(f"ClamAV: {marked} add-ons carry a verdict ({clean} clean)")
 
     # A fresh manifest can correct the ID used to match sibling records.
     # Apply the dates to the combined catalog and every independent view.
