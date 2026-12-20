@@ -5701,6 +5701,10 @@
     },
     "geminiDescriber": {
       "description": "Describes the image of the navigator object using Google Gemini, including a transcription of the visible text, and shows the result in a browsable window. Requires a Gemini API key, set in NVDA settings. Default command: NVDA+Shift+G."
+    },
+    "nvdaCat": {
+      "summary": "NVDA Desktop Electronic Cat: 3D Spatial Audio Living Desktop Electronic Cat Add-on, AKA NVDA 桌面電子貓 — 3D 空間聽覺活體桌面電子貓附加元件",
+      "description": "A multi-room, sound-based electronic cat that moves into your Windows desktop. Starting from scratch in a small corner of your desk, with a torn cardboard box, it earns coins through your typing work, Pomodoro timer sessions and the time it spends keeping you company. In the shop tab (press 1 to 5 to jump quickly between categories) you expand five major areas and dynamically enlarge the 3D sound field, upgrade its home equipment, and buy 16 kinds of acoustic furniture and tasty snacks."
     }
   }
 }
