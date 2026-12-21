@@ -5564,6 +5564,14 @@ VT_CALL_SPACING_SECONDS = 15
 #: Same bytes keep their verdict; a replaced file is a new SHA-256.
 #: After a URL submission VirusTotal fetches and scans the file itself.
 VT_PENDING_RECHECK_SECONDS = 30 * 60
+#: The re-ask wait grows with how long the file has already waited (owner,
+#: 2026-12-20: VirusTotal must not rescan the same file over and over). A
+#: file still unscanned 2 hours after its first ask is re-asked every 2
+#: hours; after 12 hours, every 6. Before this, ~50 fresh files were re-asked
+#: every build and the newest of them held every slot for days.
+VT_PENDING_BACKOFF_SECONDS = 2 * 60 * 60
+VT_PENDING_SLOW_SECONDS = 6 * 60 * 60
+VT_PENDING_SLOW_AGE = 12 * 60 * 60
 VT_RESUBMIT_SECONDS = 7 * 24 * 60 * 60
 #: A submission VirusTotal has not scanned after this long is asked about
 #: weekly, not every half hour; otherwise ~1,600 stuck files kept the queue
@@ -5601,13 +5609,32 @@ def _vt_quota_gone(budget):
     log("VirusTotal quota reached; the rest wait for a later build")
 
 
+def _vt_anchor(record):
+    """When a file was first asked about: its submission, else its first ask.
+
+    Records for files that could never be submitted (no https URL, a failed
+    POST) carry no ``submitted``; without the ``first_asked`` fallback they
+    would sit in the 30-minute tier forever and never age into the slow ones.
+    """
+    for field in ("submitted", "first_asked"):
+        stamp = record.get(field)
+        if isinstance(stamp, (int, float)):
+            return stamp
+    return None
+
+
 def _vt_pending_wait(record, now):
     """How long to wait before asking again about a file still unscanned."""
     if record.get("unreachable"):
         return VT_UNREACHABLE_SECONDS
-    submitted = record.get("submitted")
-    if isinstance(submitted, (int, float)) and now - submitted >= VT_STUCK_SECONDS:
+    anchor = _vt_anchor(record)
+    age = now - anchor if anchor is not None else 0
+    if age >= VT_STUCK_SECONDS:
         return VT_RESUBMIT_SECONDS
+    if age >= VT_PENDING_SLOW_AGE:
+        return VT_PENDING_SLOW_SECONDS
+    if age >= VT_PENDING_BACKOFF_SECONDS:
+        return VT_PENDING_BACKOFF_SECONDS
     return VT_PENDING_RECHECK_SECONDS
 
 
@@ -5685,11 +5712,19 @@ def virustotal_scans(entries, now=None, cache_path=None, key=None, priority=(), 
                            -(e.get("submission_ms") or 0)),
         )
         addons_done = False
+        asked = set()
         for e in queue:
             if calls >= VT_CALLS_PER_BUILD or budget["used"] >= VT_DAILY_BUDGET:
                 break
             sha = e["sha256"].lower()
+            if sha in asked:
+                # The same file listed by two sources is asked about once
+                # per build; the cached answer attaches to every copy below.
+                continue
+            asked.add(sha)
             record = dict(cache.get(sha) or {})
+            record.setdefault("first_asked", record.get("checked", now))
+            anchor_before = _vt_anchor(record)
             if calls:
                 time.sleep(VT_CALL_SPACING_SECONDS)
             status, body = _vt_request(f"files/{sha}", key)
@@ -5712,6 +5747,7 @@ def virustotal_scans(entries, now=None, cache_path=None, key=None, priority=(), 
                 record["checked"] = now
                 url = e.get("download_url") or ""
                 if (url.startswith("https://")
+                        and not record.get("unreachable")
                         and ("submitted" not in record
                              or now - record["submitted"] >= VT_RESUBMIT_SECONDS)
                         and calls < VT_CALLS_PER_BUILD
@@ -5728,10 +5764,13 @@ def virustotal_scans(entries, now=None, cache_path=None, key=None, priority=(), 
             url = e.get("download_url") or ""
             if (not record.get("stats") and "url_checked" not in record
                     and url.startswith("https://")
-                    and now - record.get("submitted", now) >= VT_STUCK_SECONDS
+                    and anchor_before is not None
+                    and now - anchor_before >= VT_STUCK_SECONDS
                     and calls < VT_CALLS_PER_BUILD and budget["used"] < VT_DAILY_BUDGET):
-                # Still unscanned days after submission: did VirusTotal fetch
-                # these bytes at all? Asked once per file.
+                # Still unscanned days after the first ask: did VirusTotal
+                # fetch these bytes at all? Asked once per file. The anchor
+                # is the one from before this build's possible re-submission;
+                # a fresh POST used to reset it and this check never fired.
                 time.sleep(VT_CALL_SPACING_SECONDS)
                 status, body = _vt_request(f"urls/{_vt_url_id(url)}", key)
                 calls += 1

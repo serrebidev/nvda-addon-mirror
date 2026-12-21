@@ -142,10 +142,18 @@ the file. Publish first, remove if flagged (owner, 2026-11-10): every file
 goes out at once and `virustotal_gate()` drops it in the first build with a
 flagging verdict; files new to the site are asked about first. Never invent
 scan data for an unscanned file, and never treat VirusTotal's all-zero
-"still queued" answer as a scan. A submission still unscanned after
-`VT_STUCK_SECONDS` is re-asked weekly; one `urls/{id}` lookup then checks what
-VirusTotal fetched, and only a file it fetched as other bytes (or not at all)
-waits `VT_UNREACHABLE_SECONDS`. Most "pending" files were scanned long ago and
+"still queued" answer as a scan. A pending file is re-asked on a wait that
+grows with the age of its first ask (`_vt_pending_wait`: 30 minutes, then
+2 hours from 2 hours old, 6 hours from 12 hours, weekly past
+`VT_STUCK_SECONDS`); before this backoff (owner, 2026-12-20: VirusTotal must
+not rescan the same file over and over) the freshest pending files were
+re-asked every build and held every slot for days. The same file listed by
+two sources is asked about once per build. A submission still unscanned
+after `VT_STUCK_SECONDS` gets one `urls/{id}` lookup (its fetch check is
+anchored on the first ask, not on any re-submission, which used to reset it
+so the check never fired) checking what VirusTotal fetched; a file it
+fetched as other bytes (or not at all) waits `VT_UNREACHABLE_SECONDS` and
+its URL is never resubmitted. Most "pending" files were scanned long ago and
 just never re-asked (sampled 2026-12-01), so never back off without that proof. A brief hold-until-scanned design was
 tried and reverted the same day.
 
@@ -164,7 +172,9 @@ as a `clamav` object in the voice shape (`result`, `signatures`,
 `database`, `checked`) and drops an `infected` file exactly like a
 VirusTotal flag. Official-store rows are never downloaded, so they never
 carry the mark; that exception stands, and their scan state stays
-VirusTotal's and the store's alone. VirusTotal scanning is unchanged.
+VirusTotal's and the store's alone. A ClamAV verdict never removes a file
+from the VirusTotal queue (owner, 2026-12-20): both scanners run on
+everything, and either one flagging a file removes it.
 
 bestmidi's `download_size_bytes` (`catalog_size`) differing from the cached
 size means the author replaced the file under the same URL; the build then

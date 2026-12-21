@@ -86,6 +86,77 @@ class VirusTotalTests(unittest.TestCase):
         self.assertEqual(["files/" + "a" * 64], self.calls)
         self.assertIn("scan_results", e)
 
+    def test_a_pending_file_backs_off_instead_of_being_reasked_every_build(self):
+        e = entry("bestmidi", "1.0")
+        self.answers["urls"] = (200, {})
+        self.scan([e])  # files/ 404, then submitted by URL
+        self.assertEqual(["files/" + "a" * 64, "urls"], self.calls)
+        # Half an hour later the first recheck happens; still unscanned.
+        self.calls.clear()
+        self.scan([entry("bestmidi", "1.0")],
+                  now=1000.0 + mirror.VT_PENDING_RECHECK_SECONDS)
+        self.assertEqual(["files/" + "a" * 64], self.calls)
+        # Two hours after submission the wait has grown to two hours, so a
+        # build half an hour after the last check asks nothing. Before the
+        # backoff (owner, 2026-12-20) every build re-asked, for days.
+        self.calls.clear()
+        self.scan([entry("bestmidi", "1.0")], now=1000.0 + 2 * 60 * 60)
+        self.assertEqual([], self.calls)
+        # Once the longer wait has passed it is asked again.
+        self.calls.clear()
+        self.scan([entry("bestmidi", "1.0")],
+                  now=1000.0 + mirror.VT_PENDING_RECHECK_SECONDS + 2 * 60 * 60)
+        self.assertEqual(["files/" + "a" * 64], self.calls)
+
+    def test_a_stuck_file_is_url_checked_once_and_never_resubmitted(self):
+        sha = "a" * 64
+        url = "https://host.invalid/x.nvda-addon"
+        old = 1000.0
+        with open(self.cache, "w", encoding="utf-8") as f:
+            json.dump({sha: {"checked": old, "submitted": old}}, f)
+        url_id = mirror._vt_url_id(url)
+        self.answers["urls/" + url_id] = (
+            200, {"data": {"attributes": {
+                "last_http_response_content_sha256": "b" * 64}}})
+        self.answers["urls"] = (200, {})
+        now = old + 8 * 24 * 60 * 60
+        self.scan([entry("bestmidi", "1.0")], now=now)
+        # One last resubmission, then the one-time fetch check proves
+        # VirusTotal fetched other bytes from this URL: unreachable.
+        self.assertEqual(["files/" + sha, "urls", "urls/" + url_id], self.calls)
+        with open(self.cache, encoding="utf-8") as f:
+            record = json.load(f)[sha]
+        self.assertIn("unreachable", record)
+        # A month later it is asked about once, and the URL is not
+        # resubmitted: VirusTotal already knows it fetches other bytes.
+        self.calls.clear()
+        self.scan([entry("bestmidi", "1.0")], now=now + 31 * 24 * 60 * 60)
+        self.assertEqual(["files/" + sha], self.calls)
+
+    def test_a_file_that_can_never_be_submitted_ages_out_of_the_fast_tier(self):
+        # An http:// URL can never be submitted, so no "submitted" stamp is
+        # ever written; the first-ask anchor still ages the record into the
+        # slower tiers instead of a re-ask every build forever.
+        http = "http://host.invalid/x.nvda-addon"
+        self.scan([entry("bestmidi", "1.0", url=http)])
+        self.assertEqual(["files/" + "a" * 64], self.calls)
+        self.calls.clear()
+        self.scan([entry("bestmidi", "1.0", url=http)],
+                  now=1000.0 + mirror.VT_PENDING_RECHECK_SECONDS)
+        self.assertEqual(["files/" + "a" * 64], self.calls)
+        self.calls.clear()
+        self.scan([entry("bestmidi", "1.0", url=http)], now=1000.0 + 2 * 60 * 60)
+        self.assertEqual([], self.calls)
+
+    def test_the_same_file_from_two_sources_is_asked_about_once_per_build(self):
+        self.answers["files/" + "a" * 64] = (
+            200, {"data": {"attributes": {"last_analysis_stats": STATS}}})
+        first, second = entry("bestmidi", "1.0"), entry("ru", "1.0")
+        self.scan([first, second])
+        self.assertEqual(["files/" + "a" * 64], self.calls)
+        self.assertIn("scan_results", first)
+        self.assertIn("scan_results", second)
+
     def test_flagged_files_are_returned_and_cached_answers_need_no_key(self):
         flagged = dict(STATS, malicious=mirror.VT_MALICIOUS_BLOCK)
         self.answers["files/" + "a" * 64] = (

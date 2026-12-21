@@ -187,6 +187,27 @@ class GateTests(unittest.TestCase):
         self.assertEqual((1, []), (len(kept), held))
         self.assertEqual("incomplete", e["clamav"]["result"])
 
+    def test_a_clamav_clean_file_is_still_asked_about_on_virustotal(self):
+        # Owner, 2026-12-20: VirusTotal runs too. A ClamAV clearance never
+        # takes a file out of the VirusTotal queue; either scanner flagging
+        # it is what removes it.
+        stats = {"malicious": 0, "suspicious": 0, "undetected": 60, "harmless": 0}
+        calls = []
+
+        def fake(path, key, data=None):
+            calls.append(path)
+            return 200, {"data": {"attributes": {"last_analysis_stats": stats}}}
+
+        e = entry()
+        with mock.patch.dict(os.environ, {"VT_API_KEY": "k"}), \
+                mock.patch.object(mirror, "_vt_request", side_effect=fake):
+            kept, held = mirror.virustotal_gate(
+                [(e, e["sha256"], 1)], [], clamav_cache={SHA: dict(CLEAN)})
+        self.assertEqual(["files/" + SHA], calls)
+        self.assertEqual((1, []), (len(kept), held))
+        self.assertEqual("clean", e["clamav"]["result"])
+        self.assertIn("scan_results", e)
+
     def test_no_verdict_cache_means_no_clamav_field(self):
         e = entry()
         kept, _held = self.gate([e], {})
