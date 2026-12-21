@@ -5718,6 +5718,9 @@
     },
     "fileInfoRu": {
       "summary": "Quick file information, AKA Быстрые сведения о файле"
+    },
+    "github": {
+      "description": "Engelsiz Mail is an add-on that lets NVDA users read and send email in their Gmail accounts in an accessible way. It offers a program-like menu structure made up of the File, Account, Email, View, Settings and Help menus; it supports reading, sending, replying to and forwarding email, attachment management, draft operations, and submitting suggestions and feedback. (NVDA+Shift+M)"
     }
   }
 }
