@@ -5708,6 +5708,9 @@
     },
     "ksNewsFeed": {
       "description": "Simple news aggregator with its own window and an invisible mode. The main window opens from the NVDA Tools menu or with Control+Alt+Shift+I: a list of sites navigated with the arrow keys alone, Enter lists the headlines, Enter on a headline opens the article in clean text in tabs, Control+Tab switches between the list and the articles, Control+F4 closes one tab at a time and Escape only steps back one step, without closing the window. Buttons reached with Tab to register sites, copy a story, save a story in the Downloads folder, older stories and help. In invisible mode, with the window closed, Control+Shift+Alt+arrow keys move through the sites and headlines from any window, Control+Shift+Alt+Enter opens the article, Control+Shift+Alt+Q loads older stories and Control+Shift+Alt+F1 opens the help. The headlines come from the registered page, the home page or a section, in the order of its highlights; the RSS feed is kept only as a fallback."
+    },
+    "leticiaBrasil": {
+      "description": "Speech synthesizer in Brazilian Portuguese, with the Letícia-F123 voice from RHVoice."
     }
   }
 }
