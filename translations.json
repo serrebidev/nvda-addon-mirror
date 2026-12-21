@@ -5715,6 +5715,9 @@
     "xeTranslate": {
       "summary": "XeTranslate: simultaneous offline translator, AKA XeTranslate: traductor simultáneo offline",
       "description": "Translates in real time, with no connection, everything NVDA speaks. It uses neural models from Firefox Translations (Mozilla), OPUS-MT (University of Helsinki) and Argos Translate, run locally by a native 64-bit core (XeTranslate.dll). It includes language detection, a model manager with batch downloads that can be paused, resumed and cancelled, per-application profiles, a glossary and Control+H help in every option. The text never leaves the computer."
+    },
+    "fileInfoRu": {
+      "summary": "Quick file information, AKA Быстрые сведения о файле"
     }
   }
 }
