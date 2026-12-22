@@ -5721,6 +5721,10 @@
     },
     "github": {
       "description": "Engelsiz Mail is an add-on that lets NVDA users read and send email in their Gmail accounts in an accessible way. It offers a program-like menu structure made up of the File, Account, Email, View, Settings and Help menus; it supports reading, sending, replying to and forwarding email, attachment management, draft operations, and submitting suggestions and feedback. (NVDA+Shift+M)"
+    },
+    "voicePrompter": {
+      "summary": "Voice Prompter 2: offline intelligent teleprompter for speeches and singing, AKA Voice Prompter 2（离线智能演讲与唱歌提词器）",
+      "description": "Voice Prompter 2.0: supports speeches, singing along to accompaniment, and free-form sing-along while playing. It has built-in hybrid literal and phoneme matching, prompts in advance from the LRC timeline before singing starts, lets you sing one line to search for the lyrics online and caches them locally, and provides an independent host for all 64-bit and 32-bit NVDA speech libraries with single-ear monitor output."
     }
   }
 }
