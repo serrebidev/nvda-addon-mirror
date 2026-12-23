@@ -5728,6 +5728,9 @@
     },
     "hsvoices": {
       "description": "Open voices in Portuguese for NVDA, everything built in: Luna and Letícia (HTS), with short pauses by default and the HS dictionary. Adjustments for voice, speed, pitch, volume and pauses in NVDA's own voice settings."
+    },
+    "easyRec": {
+      "description": "Records tutorials in WAV files, with the NVDA voice, the microphone and the computer sounds."
     }
   }
 }
