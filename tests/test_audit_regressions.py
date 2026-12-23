@@ -289,6 +289,19 @@ class PinnedHeadTests(unittest.TestCase):
                     self.assertEqual(known, mirror._pinned_url_asset(self.URL))
 
 
+class EmptyRepositoryTests(unittest.TestCase):
+    def test_an_empty_repository_has_no_files_rather_than_failing(self):
+        # GitHub's tree API: 409 "Git Repository is empty."
+        for code in (404, 409):
+            with self.subTest(code=code), \
+                    mock.patch.object(mirror, "_github_json",
+                                      return_value={"default_branch": "main"}), \
+                    mock.patch.object(mirror, "_github_json_conditional",
+                                      side_effect=http_error(code)):
+                self.assertEqual(([], {"etag": None, "branch": None}),
+                                 mirror._github_committed_candidates("o/empty"))
+
+
 class FailingDownloadTests(unittest.TestCase):
     def drop(self, entries, cache):
         kept, rejected = mirror.drop_failing_downloads(entries, cache)

@@ -3629,7 +3629,8 @@ def _github_committed_candidates(repo, previous_state=None):
             tree_url, etag=previous_state.get("tree_etag")
         )
     except HTTPError as exc:
-        if exc.code != 404:
+        # GitHub answers 409 "Git Repository is empty" for a new repository.
+        if exc.code not in (404, 409):
             raise
         # An empty repository has no branch to read; forget the branch so a
         # later first commit is found, and report no files.
