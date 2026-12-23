@@ -5731,6 +5731,10 @@
     },
     "easyRec": {
       "description": "Records tutorials in WAV files, with the NVDA voice, the microphone and the computer sounds."
+    },
+    "arabicLexicon": {
+      "summary": "Arabic Lexicon Suite, AKA Arabic Lexicon Suite (المعجم العربي الشامل)",
+      "description": "The Comprehensive Arabic Lexicon: an NVDA add-on for comparative searching across Arabic dictionaries, offline with fast .jsonl+.idx.json bundles and SQLite FTS5, and online via Wiktionary and Wikipedia and the optional Sowar, with literal phonetic vocalization, searching of attested examples, exporting favorites to Word and HTML, and a fast browser bridge."
     }
   }
 }
