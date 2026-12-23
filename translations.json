@@ -5735,6 +5735,10 @@
     "arabicLexicon": {
       "summary": "Arabic Lexicon Suite, AKA Arabic Lexicon Suite (المعجم العربي الشامل)",
       "description": "The Comprehensive Arabic Lexicon: an NVDA add-on for comparative searching across Arabic dictionaries, offline with fast .jsonl+.idx.json bundles and SQLite FTS5, and online via Wiktionary and Wikipedia and the optional Sowar, with literal phonetic vocalization, searching of attested examples, exporting favorites to Word and HTML, and a fast browser bridge."
+    },
+    "unigramUltra": {
+      "summary": "UnigramUltra, AKA UnigramUltra (Униграмм Ультра)",
+      "description": "An enhanced Unigram Ultra add-on that provides NVDA accessibility for Unigram (Telegram for Windows), offering fast keyboard shortcuts for navigation, reliable handling of voice messages and media files, improved support for Persian and other languages, and fixes for Unigram 13.x. Maintained by Mohamad Mehdi Hashembeigi (@avanet_team), based on UnigramPlus (GPL 2) by Kostya Gladkiy and project contributors."
     }
   }
 }
