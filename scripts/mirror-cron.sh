@@ -151,6 +151,7 @@ fi
 
 if [ "$FILL_STATE" = "filled" ]; then
     log "translations filled; rebuilding so the fixes land in this deploy"
+    REDUCED=0
     if ! python3 mirror.py --out public; then
         log "REBUILD FAILED; retrying without the github_owner source"
         if ! python3 mirror.py --out public \

@@ -149,6 +149,32 @@ class BundleFormatTests(unittest.TestCase):
             with self.assertRaises(bundles.BundleError, msg=repr(doc)):
                 bundles.parseBundle(doc)
 
+    def test_parse_rejects_fields_that_would_crash_or_read_this_computer(self):
+        pinned = {"addonId": "a", "mode": "pinned", "version": "1", "url": "https://h.invalid/a"}
+        for bad in ({"addonId": ["a"]}, {"url": "file:///C:/x"}, {"url": 5}, {"version": 1},
+                    {"sha256": 3}, {"displayName": ["x"]}):
+            with self.subTest(bad=bad), self.assertRaises(bundles.BundleError):
+                bundles.parseBundle(bundles.buildBundle("x", [{**pinned, **bad}]))
+        bundles.parseBundle(bundles.buildBundle("x", [pinned]))
+
+    def test_a_damaged_zip_is_a_bundle_error(self):
+        import zipfile
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "x.nvda-bundle")
+            with zipfile.ZipFile(path, "w") as archive:
+                archive.writestr("bundle.json", json.dumps(bundles.buildBundle("x", [
+                    {"addonId": "a", "mode": "latest"}])))
+            with open(path, "r+b") as f:
+                f.seek(60)
+                f.write(b"#")
+            with self.assertRaises(bundles.BundleError):
+                bundles.loadBundleFile(path)
+
+    def test_ids_that_sanitise_alike_keep_their_own_files(self):
+        installed = [{"addonId": i, "displayName": i, "version": "1"} for i in ("a b", "a?b")]
+        entries, files = bundles.buildEmbeddedEntries(installed, lambda a: a["addonId"].encode())
+        self.assertEqual([b"a b", b"a?b"], [files[entry["file"]] for entry in entries])
+
     def test_makeEntry_rejects_bad_modes(self):
         with self.assertRaises(ValueError):
             bundles.makeEntry(
@@ -330,6 +356,16 @@ class DownloadTests(unittest.TestCase):
         finally:
             os.remove(path)
 
+    def test_downloadToTemp_encodes_the_url(self):
+        seen = []
+
+        def fakeUrlopen(url, timeout=None):
+            seen.append(url)
+            return _FakeResponse(b"x")
+
+        os.remove(bundles.downloadToTemp("https://h.invalid/\u00e9 (2)%20.nvda-addon", urlopen=fakeUrlopen))
+        self.assertEqual(["https://h.invalid/%C3%A9%20(2)%20.nvda-addon"], seen)
+
     def test_downloadToTemp_cleans_up_on_error(self):
         def fakeUrlopen(url, timeout=None):
             raise OSError("no network")
@@ -474,6 +510,14 @@ class EmbeddedBundleTests(unittest.TestCase):
         patcher = mock.patch.object(builtins, "_", lambda text: text, create=True)
         patcher.start()
         self.addCleanup(patcher.stop)
+
+    def test_packInstalledAddon_accepts_a_file_dated_before_1980(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "manifest.ini")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("name = old\n")
+            os.utime(path, (86400, 86400))
+            self.assertTrue(bundles.packInstalledAddon(tmp))
 
     def test_packInstalledAddon_zips_manifest_at_root(self):
         with tempfile.TemporaryDirectory() as tmp:

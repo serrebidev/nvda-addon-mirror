@@ -637,6 +637,31 @@ class StoreCustomizationIntegrationTests(unittest.TestCase):
         store._getAvailableAddonsInBG()
         self.assertEqual(["3 add-ons", "1217 add-ons"], sys.modules["ui"].messages)
 
+    def test_a_sort_that_starts_no_load_speaks_at_once(self):
+        import threading
+        store = self._dialog()._storeVM
+        store._filteredStatusKey = _StatusKey.AVAILABLE
+        store._refreshAddonsThread = threading.Thread(target=lambda: None)
+        store._refreshAddonsThread.start()
+        store._refreshAddonsThread.join()
+        store.listVM.count = 12
+        self.module.announceCount(store, reloads=True)
+        self.assertEqual(["12 add-ons"], sys.modules["ui"].messages)
+        self.assertFalse(getattr(store, "_serrebiAnnounceCount", False))
+
+    def test_two_wrappers_of_one_change_speak_the_count_once(self):
+        store = self._dialog()._storeVM
+        store.listVM.count = 3
+        queued = []
+        with mock.patch.object(self.wx, "CallAfter", lambda f, *a: queued.append((f, a))):
+            for _round in range(2):
+                self.module.announceCount(store, reloads=True)
+                self.module.announceCount(store, reloads=True)
+                self.assertEqual(1, len(queued))
+                function, args = queued.pop()
+                function(*args)
+        self.assertEqual(["3 add-ons"] * 2, sys.modules["ui"].messages)
+
     def test_only_the_newest_background_load_reports_the_count(self):
         # Ticking "Include incompatible" while Available is still loading starts a
         # second load. The first finishing must not speak the second's empty list.

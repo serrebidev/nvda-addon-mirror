@@ -275,6 +275,35 @@ class CommitAndPushTests(unittest.TestCase):
         self.assertEqual("", self.git(self.build, "status", "--porcelain"))
 
 
+    def test_an_outage_never_leaves_the_checkout_diverged(self):
+        start = self.git(self.build, "rev-parse", "HEAD")
+        self.write(self.build, "translations.json", "muse\n")
+        os.rename(self.remote, self.remote + ".away")
+        with self.assertRaises(RuntimeError):
+            self.commit_and_push()
+        self.assertEqual(start, self.git(self.build, "rev-parse", "HEAD"))
+        self.assertEqual("", self.git(self.build, "status", "--porcelain"))
+
+    def test_a_timeout_rolls_back_and_never_shows_the_push_token(self):
+        import subprocess
+        import traceback
+        run = subprocess.run
+
+        def slow(command, **kwargs):
+            if "pull" in command:
+                raise subprocess.TimeoutExpired(command, 120)
+            return run(command, **kwargs)
+
+        start = self.git(self.build, "rev-parse", "HEAD")
+        self.write(self.build, "translations.json", "muse\n")
+        with mock.patch.object(muse_translate.subprocess, "run", side_effect=slow), \
+                self.assertRaises(RuntimeError) as raised:
+            muse_translate.commit_and_push(
+                self.build, "muse", "s3cret", host="example.invalid", slug="serrebi/demo")
+        self.assertNotIn("s3cret", "".join(traceback.format_exception(raised.exception)))
+        self.assertEqual(start, self.git(self.build, "rev-parse", "HEAD"))
+
+
 class MainCommitTests(unittest.TestCase):
     def test_nothing_added_commits_nothing(self):
         """git commit with nothing staged failed, so the fill read as failed."""

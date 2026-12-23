@@ -94,13 +94,22 @@ def announceCount(store, reloads=False):
 	"""Say how many add-ons the list shows once a search, sort, tab or filter lands.
 	reloads: the change called store.refresh(). Available and Updatable then load
 	in a background thread that sets _isLoading only once it runs, so the list is
-	still empty here; the count is spoken when that load finishes (see loaded)."""
+	still empty here; the count is spoken when that load finishes (see loaded).
+	A last load that already ended means none was started: the sorts this add-on
+	appends only reorder the list."""
+	thread = getattr(store, "_refreshAddonsThread", None)
+	ended = thread is not None and thread.ident is not None and not thread.is_alive()
 	if getattr(store.listVM, "_isLoading", False) or (
-			reloads and store._filteredStatusKey.name in ("AVAILABLE", "UPDATE")):
+			reloads and not ended and store._filteredStatusKey.name in ("AVAILABLE", "UPDATE")):
 		store._serrebiAnnounceCount = True
-	else:
+	elif not getattr(store, "_serrebiCountQueued", False):
+		# Browsing and customization both wrap the same handlers: speak once.
+		store._serrebiCountQueued = True
+		def speak():
+			store._serrebiCountQueued = False
+			_speakCount(store.listVM)
 		# After the native list and combo box updates already queued.
-		wx.CallAfter(_speakCount, store.listVM)
+		wx.CallAfter(speak)
 
 
 # NVDA's own default and the sort it picks itself while searching.

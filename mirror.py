@@ -384,7 +384,7 @@ def http_get(url, timeout=120, headers=None):
     h = {"User-Agent": USER_AGENT, "Accept": "*/*"}
     if headers:
         h.update(headers)
-    req = Request(url, headers=h)
+    req = Request(quote_url(url), headers=h)
     with urlopen(req, timeout=timeout) as resp:
         return resp.read()
 
@@ -1127,7 +1127,8 @@ def cached_download(entry, cached=None, force=False, now=None, capture_limit=0,
                 # waiting for a stream would leave its ID wrong for good.
                 _fill_manifest_by_range(refreshed, entry["download_url"])
             return refreshed, None
-    except (URLError, OSError, http.client.HTTPException) as exc:
+    # ValueError: a host name that cannot be encoded ("a..example").
+    except (URLError, OSError, ValueError, http.client.HTTPException) as exc:
         error = str(exc)
         host_unavailable = True
     else:
@@ -1483,7 +1484,7 @@ def fetch_official():
         try:
             data = http_get_json(url)
             break
-        except (HTTPError, URLError, OSError) as exc:
+        except (*GITHUB_TRANSIENT_ERRORS, ValueError) as exc:
             log(f"official store source {url} failed: {exc}")
     if data is None:
         raise RuntimeError("could not fetch any official store source")
@@ -1647,6 +1648,41 @@ def drop_dead_downloads(entries, prefixes=DEAD_DOWNLOAD_PREFIXES):
                 "source": e.get("source"),
                 "reason": "download location no longer exists: "
                           + e["download_url"],
+            })
+            continue
+        kept.append(e)
+    return kept, rejected
+
+
+def drop_failing_downloads(entries, hashcache):
+    """Set aside rows whose file failed its last check, if another row works.
+
+    Dedupe picks the newest version, so a dead link (githubForNVDA 1.4, 404)
+    beat a working copy and then failed, and the add-on vanished from every
+    build. Its source's own store view still retries the file, and the row is
+    back in the running once that succeeds. Returns (kept, rejected).
+    """
+    def key(e):
+        return _normalized_addon_id(e.get("name")) or (e.get("name") or "").casefold()
+
+    def failing(e):
+        cached = hashcache.get(e.get("download_url") or "")
+        if e.get("sha256") or not isinstance(cached, dict) or not cached.get("error"):
+            return False
+        # A new catalog version may be a new file: that is always tried.
+        return (e.get("catalog_version") or e.get("version")) in (
+            cached.get("versions") or [cached.get("version")])
+
+    dead = {id(e) for e in entries if failing(e)}
+    working = {key(e) for e in entries if id(e) not in dead}
+    kept, rejected = [], []
+    for e in entries:
+        if id(e) in dead and key(e) in working:
+            rejected.append({
+                "addonId": e.get("name"),
+                "source": e.get("source"),
+                "reason": "download failing, another copy is used: "
+                          + hashcache[e["download_url"]]["error"],
             })
             continue
         kept.append(e)
@@ -1885,18 +1921,23 @@ def _pinned_url_asset(url):
     ``cached_pinned_bundle`` an identity that changes exactly when the author
     replaces the file. A host that answers no HEAD leaves the URL as the only
     identity, which is noted rather than silently accepted -- a replacement
-    there is picked up when the cache is cleared, not before.
+    there is picked up when the cache is cleared, not before. During an outage
+    the last known validators stand in: an identity without them could name an
+    older cached bundle, whose hash the live file would not match.
     """
     request = Request(quote_url(url), headers={
         "User-Agent": USER_AGENT, "Accept": "*/*",
     }, method="HEAD")
     etag = last_modified = length = None
-    try:
+
+    def head():
         with urlopen(request, timeout=60) as response:
-            etag = response.headers.get("ETag")
-            last_modified = response.headers.get("Last-Modified")
-            length = response.headers.get("Content-Length")
-    except (HTTPError, URLError, OSError) as exc:
+            return [response.headers.get(name)
+                    for name in ("ETag", "Last-Modified", "Content-Length")]
+
+    try:
+        etag, last_modified, length = _pinned_cached(f"validators {url}", url, head)
+    except (HTTPError, *GITHUB_TRANSIENT_ERRORS) as exc:
         log(f"pinned url {url}: HEAD unavailable ({exc}); "
             "a replaced file will not be noticed until the cache is cleared")
         # HTTPError is also a response object. Close its body here so a host
@@ -2074,21 +2115,51 @@ def _pinned_cached(key, repo, fetch):
     return value
 
 
+def _manifest_raw(manifest_text, key):
+    """The text after ``key =``, or None.
+
+    A triple-quoted value comes back whole, with its quotes. One belonging to
+    another key is stepped over: a description may hold a line that reads
+    ``version = 2``.
+    """
+    lines = manifest_text.splitlines()
+    i = 0
+    while i < len(lines):
+        m = re.match(r"^([\w.-]+)\s*=\s*(.*)$", lines[i].strip())
+        i += 1
+        if not m:
+            continue
+        value = m.group(2).strip()
+        quote_mark = value[:3]
+        if quote_mark in ('"""', "'''") and quote_mark not in value[3:]:
+            end = next((n for n in range(i, len(lines)) if quote_mark in lines[n]), None)
+            if m.group(1) == key:
+                block = lines[i:] if end is None else lines[i:end + 1]
+                return "\n".join([value, *(line.strip() for line in block)])
+            if end is not None:
+                i = end + 1
+        elif m.group(1) == key:
+            return value
+    return None
+
+
+#: A quoted value and the comment configobj allows after it.
+_MANIFEST_QUOTED_RE = re.compile(r"""(["'])(.*?)\1\s*(?:#.*)?""")
+
+
 def _manifest_scalar(manifest_text, key):
     """A one-line manifest value the way NVDA's configobj reads it.
 
     Unquoted, single quotes included, and with no inline comment. Used for the
     fields NVDA compares (never for prose, which may contain a "#").
     """
-    for line in manifest_text.splitlines():
-        m = re.match(rf"^{key}\s*=\s*(.*)$", line.strip())
-        if m:
-            value = m.group(1).strip()
-            quoted = re.fullmatch(r"""(["'])(.*?)\1\s*(?:#.*)?""", value)
-            if quoted:
-                return quoted.group(2)
-            return value.split("#", 1)[0].strip().strip('"')
-    return ""
+    value = _manifest_raw(manifest_text, key) or ""
+    if value[:3] in ('"""', "'''"):
+        return _manifest_value(manifest_text, key)
+    quoted = _MANIFEST_QUOTED_RE.fullmatch(value)
+    if quoted:
+        return quoted.group(2)
+    return value.split("#", 1)[0].strip().strip('"')
 
 
 def _manifest_name(manifest_text):
@@ -2096,28 +2167,17 @@ def _manifest_name(manifest_text):
 
 
 def _manifest_value(manifest_text, key):
-    lines = manifest_text.splitlines()
-    for i, line in enumerate(lines):
-        m = re.match(rf"^{key}\s*=\s*(.*)$", line.strip())
-        if m:
-            val = m.group(1).strip()
-            # A triple-quoted value may run over several lines. Checked before
-            # any quote stripping, which would remove the opening """ too and
-            # leave only the first line.
-            if val.startswith('"""') and (len(val) < 6 or not val.endswith('"""')):
-                rest = []
-                for cont in lines[i + 1:]:
-                    if cont.strip().endswith('"""'):
-                        rest.append(cont.strip()[:-3])
-                        break
-                    rest.append(cont.strip())
-                return (val[3:] + "\n" + "\n".join(rest)).strip()
-            return val.strip('"')
-    return ""
+    value = _manifest_raw(manifest_text, key) or ""
+    # Checked before the single quotes, which would match the first two of
+    # the opening three and read the value as empty.
+    if value[:3] in ('"""', "'''"):
+        return value[3:].split(value[:3], 1)[0].strip()
+    quoted = _MANIFEST_QUOTED_RE.fullmatch(value)
+    return quoted.group(2) if quoted else value.strip('"')
 
 
 def _rename_manifest_name(manifest_text, new_name):
-    return re.sub(r"^name\s*=.*$", f"name = {new_name}", manifest_text,
+    return re.sub(r"^[ \t]*name\s*=.*$", f"name = {new_name}", manifest_text,
                   count=1, flags=re.MULTILINE)
 
 
@@ -2534,10 +2594,11 @@ def _github_release_asset_state(repo, previous_state=None):
         cached_candidates = previous_state.get("candidates")
         if not isinstance(cached_candidates, list):
             raise RuntimeError(f"GitHub returned 304 without cached candidates: {repo}")
-        if cached_candidates:
+        if cached_candidates and not previous_state.get("committed_candidates"):
             # Release assets are authoritative and unchanged: nothing to do.
             return cached_candidates, previous_state
-        # No released add-on: the tree is the source of truth, so it is
+        # No released add-on (committed files are cached as candidates too):
+        # the tree is the source of truth, so it is
         # rechecked (free on 304) even when the release list is unchanged.
         # Legacy states have no tree answer yet; this checks their tree once
         # instead of waiting for a release change that may never come.
@@ -2788,7 +2849,7 @@ def _raw_file_folder(url):
     rest = rest[3:] if rest[:2] == ["refs", "heads"] else rest[1:]
     if not rest:
         return None
-    return f"{match.group(1)}/{match.group(2)}", "/".join(rest[:-1])
+    return f"{match.group(1)}/{match.group(2)}", unquote("/".join(rest[:-1]))
 
 
 def _folder_first_commit(repo, folder):
@@ -3108,6 +3169,7 @@ def official_history(state, now=None):
     now = time.time() if now is None else now
     if state.get("official_checked", 0) + DOWNLOAD_RECHECK_SECONDS > now:
         return {}
+    retry_soon = now - DOWNLOAD_RECHECK_SECONDS + DOWNLOAD_RETRY_SECONDS
     etag = state.get("official_etag")
     try:
         body, etag, _ = http_get_conditional(
@@ -3119,14 +3181,15 @@ def official_history(state, now=None):
             state["official_checked"] = now
         else:
             log(f"official version history: HTTP {exc.code}; retrying later")
-            state["official_checked"] = now - DOWNLOAD_RECHECK_SECONDS + DOWNLOAD_RETRY_SECONDS
+            state["official_checked"] = retry_soon
         return {}
     except Exception as exc:  # noqa: BLE001 - history is optional
         log(f"official version history unavailable: {exc}")
-        state["official_checked"] = now - DOWNLOAD_RECHECK_SECONDS + DOWNLOAD_RETRY_SECONDS
+        state["official_checked"] = retry_soon
         return {}
     if len(body) > OFFICIAL_HISTORY_MAX_BYTES:
         log("official version history archive is too large; skipped")
+        state["official_checked"] = now
         return {}
     import tarfile
     histories = {}
@@ -3149,8 +3212,9 @@ def official_history(state, now=None):
                     data.get("addonVersionName"), data.get("channel"), submitted,
                     data.get("changelog"), data.get("URL"),
                 ))
-    except (tarfile.TarError, OSError, EOFError) as exc:
+    except (tarfile.TarError, OSError, EOFError, zlib.error) as exc:
         log(f"official version history archive unreadable: {exc}")
+        state["official_checked"] = retry_soon
         return {}
     state["official_etag"] = etag
     state["official_checked"] = now
@@ -3706,7 +3770,7 @@ def _load_github_owner_cache(path=GITHUB_OWNER_CACHE_PATH):
     try:
         with open(path, "r", encoding="utf-8") as cache_file:
             data = json.load(cache_file)
-    except (FileNotFoundError, json.JSONDecodeError, OSError):
+    except (OSError, ValueError):
         return {}
     return data if isinstance(data, dict) else {}
 
@@ -3760,10 +3824,13 @@ def _filter_fork_candidates(
                 cached = parent_release_state.get(parent_key)
                 verified = isinstance(cached, dict) and isinstance(
                     cached.get("candidates"), list)
-                if not _github_outage(exc) or not verified:
-                    raise
                 if isinstance(exc, HTTPError):
                     exc.close()
+                if not _github_outage(exc) or not verified:
+                    # Only this parent's forks wait for a build that can
+                    # compare them; every other author still publishes.
+                    log(f"GitHub fork parent {parent}: {exc}; its forks are skipped")
+                    continue
                 log(f"GitHub fork parent {parent}: {exc}; reusing last "
                     "verified release state")
                 state = cached
@@ -3789,6 +3856,8 @@ def _filter_fork_candidates(
             kept.append(candidate)
             continue
         reason = (
+            f"fork parent {parent} could not be checked"
+            if parent_state is None else
             f"fork release {fork_version or 'unknown'} is not newer than "
             f"parent {parent} release {parent_version or 'unknown'}"
         )
@@ -3840,12 +3909,12 @@ def _search_discovery_updates(stamps, known_folded, seen):
         folded = full_name.casefold()
         if folded in known_folded:
             continue
-        new_seen[folded] = stamp
-        if (
-            seen.get(folded) != stamp
-            and len(queued) < GITHUB_SEARCH_DISCOVERY_BUDGET
-        ):
+        if seen.get(folded) != stamp:
+            if len(queued) >= GITHUB_SEARCH_DISCOVERY_BUDGET:
+                # Left unrecorded, so the next search queues it.
+                continue
             queued.add(full_name)
+        new_seen[folded] = stamp
     return queued, new_seen
 
 
@@ -3875,6 +3944,13 @@ def fetch_github_owners(
         repo for repo in discovery.get("scanned_repositories", [])
         if isinstance(repo, str) and "/" in repo
     }
+    # Found by the search, not owned by a configured author, so no owner scan
+    # lists them: they are kept here while queued or shipping an add-on.
+    search_repositories = {
+        repo for repo in discovery.get("search_repositories", [])
+        if isinstance(repo, str) and "/" in repo
+    }
+    search_folded = {repo.casefold() for repo in search_repositories}
     scanned_folded = {repo.casefold() for repo in scanned_repositories}
     pending_repositories = {
         repo for repo in discovery.get("pending_repositories", [])
@@ -3883,7 +3959,7 @@ def fetch_github_owners(
     if scanned_repositories:
         addon_repositories = {
             repo for repo in addon_repositories
-            if repo.casefold() in scanned_folded
+            if repo.casefold() in scanned_folded | search_folded
         }
     release_state = discovery.get("release_state")
     if not isinstance(release_state, dict):
@@ -3907,7 +3983,7 @@ def fetch_github_owners(
         repo: state
         for repo, state in release_state.items()
         if not scanned_repositories
-        or repo.casefold() in scanned_folded
+        or repo.casefold() in scanned_folded | search_folded
     }
     last_owner_scan = discovery.get("last_owner_scan") or 0
     last_search_scan = discovery.get("last_search_scan") or 0
@@ -3919,6 +3995,11 @@ def fetch_github_owners(
         for repo, stamp in search_seen.items()
         if isinstance(repo, str) and isinstance(stamp, str)
     }
+    if "search_repositories" not in discovery:
+        # Caches from before 2026-12-22 remember checking repositories whose
+        # add-ons were then dropped: search once more to get them back.
+        last_search_scan = 0
+        search_seen = {}
     configured_owners = sorted(
         [
             {
@@ -3951,7 +4032,7 @@ def fetch_github_owners(
                 discovered_repositories, discovered_fork_parents = (
                     _github_owner_repository_names(owners)
                 )
-            except (RuntimeError, HTTPError) as exc:
+            except (RuntimeError, HTTPError, *GITHUB_TRANSIENT_ERRORS) as exc:
                 # GitHub reports an over-budget GraphQL query as
                 # RESOURCE_LIMITS_EXCEEDED rather than RATE_LIMITED; both are
                 # transient, so degrade to the cached repositories and retry
@@ -3961,10 +4042,7 @@ def fetch_github_owners(
                 transient = (
                     "RATE_LIMITED" in str(exc)
                     or "RESOURCE_LIMITS_EXCEEDED" in str(exc)
-                    or (
-                        isinstance(exc, HTTPError)
-                        and (exc.code in (403, 429) or 500 <= exc.code < 600)
-                    )
+                    or _github_outage(exc)
                 )
                 if not transient or not addon_repositories:
                     raise
@@ -3977,13 +4055,14 @@ def fetch_github_owners(
                 discovered_folded = {
                     repo.casefold() for repo in discovered_repositories
                 }
+                kept_folded = discovered_folded | search_folded
                 addon_repositories = {
                     repo for repo in addon_repositories
-                    if repo.casefold() in discovered_folded
+                    if repo.casefold() in kept_folded
                 }
                 new_release_state = {
                     repo: state for repo, state in new_release_state.items()
-                    if repo.casefold() in discovered_folded
+                    if repo.casefold() in kept_folded
                 }
                 repositories = set(addon_repositories)
                 pending_repositories.update(
@@ -3991,7 +4070,7 @@ def fetch_github_owners(
                 )
                 pending_repositories = {
                     repo for repo in pending_repositories
-                    if repo.casefold() in discovered_folded
+                    if repo.casefold() in kept_folded
                 }
                 scanned_repositories = discovered_repositories
                 fork_parents = discovered_fork_parents
@@ -4016,15 +4095,22 @@ def fetch_github_owners(
                 )
             else:
                 known_folded = (
-                    scanned_folded
+                    {repo.casefold() for repo in scanned_repositories}
                     | {repo.casefold() for repo in pending_repositories}
                     | {repo.casefold() for repo in addon_repositories}
+                    | {
+                        f"{spec['login']}/{name}"
+                        for spec in configured_owners
+                        for name in spec["exclude_repositories"]
+                    }
                 )
                 search_queued, search_seen = _search_discovery_updates(
                     search_stamps, known_folded, search_seen
                 )
                 if search_queued:
                     pending_repositories.update(search_queued)
+                    search_repositories.update(search_queued)
+                    search_folded.update(repo.casefold() for repo in search_queued)
                     log(
                         f"GitHub search: queued {len(search_queued)} new or "
                         "changed repositories for .nvda-addon validation"
@@ -4095,6 +4181,12 @@ def fetch_github_owners(
                 result = future.result()
                 if source_kind == "release":
                     repo_candidates, repo_state = result
+                    if (source_name.casefold() in search_folded
+                            and repo_state.get("committed_candidates")):
+                        # A stranger's repository counts for what it releases,
+                        # not for copies of add-ons committed to it.
+                        repo_candidates = []
+                        repo_state = dict(repo_state, candidates=[])
                     candidates.extend(repo_candidates)
                     new_release_state[source_name.casefold()] = repo_state
                 else:
@@ -4194,6 +4286,12 @@ def fetch_github_owners(
     addon_repositories.update(
         item["repo"] for item in candidates if item.get("repo")
     )
+    addon_folded = {repo.casefold() for repo in addon_repositories}
+    pending_folded = {repo.casefold() for repo in pending_repositories}
+    search_repositories = {
+        repo for repo in search_repositories
+        if repo.casefold() in addon_folded | pending_folded
+    }
     candidates, parent_release_state, fork_rejections = _filter_fork_candidates(
         candidates,
         fork_parents,
@@ -4205,6 +4303,7 @@ def fetch_github_owners(
         "last_owner_scan": last_owner_scan,
         "last_search_scan": last_search_scan,
         "search_seen": search_seen,
+        "search_repositories": sorted(search_repositories, key=str.casefold),
         "configured_owners": configured_owners,
         "fork_policy": "newer-release-only-v1",
         "scanned_repositories": sorted(scanned_repositories, key=str.casefold),
@@ -4751,7 +4850,7 @@ def catalog_download_count(link):
     if type(value) is int:
         return value if value >= 0 else None
     value = str(value or "").strip()
-    return int(value) if value.isdigit() else None
+    return int(value) if value.isdecimal() else None
 
 
 def fetch_ru():
@@ -4810,7 +4909,7 @@ def fetch_es():
         try:
             data = http_get_json(url)
             break
-        except (HTTPError, URLError, OSError, json.JSONDecodeError) as exc:
+        except (*GITHUB_TRANSIENT_ERRORS, ValueError) as exc:
             log(f"Spanish store source {url} failed: {exc}")
     if data is None:
         raise RuntimeError("could not fetch nvda.es or nvda-addons.org")
@@ -5589,7 +5688,11 @@ VT_EXEMPT_SOURCES = ("official", "pinned", "forgejo_owner")
 
 
 def _vt_request(path, key, data=None):
-    """One VirusTotal API call: (status, json or None). 404 is an answer."""
+    """One VirusTotal API call: (status, json or None). 404 is an answer.
+
+    Status 0 means no answer (a network fault or a damaged body): the caller
+    asks again in a later build, as for any status it does not expect.
+    """
     request = Request(
         f"{VT_API}/{path}",
         data=urlencode(data).encode() if data else None,
@@ -5601,6 +5704,9 @@ def _vt_request(path, key, data=None):
     except HTTPError as exc:
         exc.close()
         return exc.code, None
+    except (*GITHUB_TRANSIENT_ERRORS, ValueError) as exc:
+        log(f"VirusTotal unreachable: {exc}")
+        return 0, None
 
 
 def _vt_quota_gone(budget):
@@ -5758,6 +5864,8 @@ def virustotal_scans(entries, now=None, cache_path=None, key=None, priority=(), 
                     budget["used"] += 1
                     if status == 200:
                         record["submitted"] = now
+                    elif status == 429:
+                        _vt_quota_gone(budget)
             else:
                 log(f"VirusTotal answered HTTP {status} for {e.get('name')}; retried later")
                 continue
@@ -5872,6 +5980,8 @@ def voice_scans(voices, cache, budget, key, now, calls, downloads=None):
                     status, _body = spend("urls", {"url": url})
                     if status == 200:
                         asked["submitted"] = now
+                    elif status == 429:
+                        _vt_quota_gone(budget)
                 cache[sha] = asked
             elif status == 404:
                 # The hash it fetched is gone; read the URL record again.
@@ -5884,6 +5994,8 @@ def voice_scans(voices, cache, budget, key, now, calls, downloads=None):
         if status == 429:
             _vt_quota_gone(budget)
             break
+        if status not in (200, 404):
+            continue
         record["checked"] = now
         if status == 200:
             fetched = (body or {}).get("data", {}).get("attributes", {}).get(
@@ -5895,6 +6007,8 @@ def voice_scans(voices, cache, budget, key, now, calls, downloads=None):
             status, _body = spend("urls", {"url": url})
             if status == 200:
                 record["submitted"] = now
+            elif status == 429:
+                _vt_quota_gone(budget)
         cache["url:" + url] = record
     return calls
 
@@ -6533,7 +6647,7 @@ def load_json_cache(path):
         try:
             with open(path, "r", encoding="utf-8") as f:
                 data = json.load(f)
-        except (json.JSONDecodeError, OSError):
+        except (OSError, ValueError):
             return {}
         return data if isinstance(data, dict) else {}
     return {}
@@ -6625,13 +6739,7 @@ def official_store_translations(locales, locale_cache, ttl=None, now=None):
 
 
 def load_hashcache(path):
-    if path and os.path.exists(path):
-        try:
-            with open(path, "r", encoding="utf-8") as f:
-                return json.load(f)
-        except (json.JSONDecodeError, OSError):
-            return {}
-    return {}
+    return load_json_cache(path)
 
 
 # ---------------------------------------------------------------------------
@@ -6642,7 +6750,7 @@ def current_nvda_api_version():
     """Fetch NVDA's current add-on API version (year.major.minor), else None."""
     try:
         src = http_get(NVDA_BUILD_VERSION_URL, timeout=30).decode("utf-8")
-    except (HTTPError, URLError, OSError):
+    except (*GITHUB_TRANSIENT_ERRORS, ValueError):
         return None
     year = _master_build_version_re("version_year").search(src)
     major = _master_build_version_re("version_major").search(src)
@@ -6665,7 +6773,7 @@ def back_compat_to_version():
     """
     try:
         src = http_get(NVDA_API_VERSION_URL, timeout=30).decode("utf-8")
-    except (HTTPError, URLError, OSError) as exc:
+    except (*GITHUB_TRANSIENT_ERRORS, ValueError) as exc:
         log(f"BACK_COMPAT_TO: could not read NVDA master ({exc}); "
             f"falling back to {FALLBACK_BACK_COMPAT_TO}")
         return FALLBACK_BACK_COMPAT_TO
@@ -6700,7 +6808,7 @@ def load_nvda_api_version_entries(path=NVDA_API_VERSIONS_PATH, refresh=False):
         return bundled
     try:
         live = http_get_json(NVDA_API_VERSIONS_URL, timeout=30)
-    except (HTTPError, URLError, OSError, ValueError, TypeError):
+    except (*GITHUB_TRANSIENT_ERRORS, ValueError, TypeError):
         return bundled
     if not isinstance(live, list):
         return bundled
@@ -7122,9 +7230,15 @@ def build_rejected_page(rejected, stats):
 
     rows = []
     toc = []
+    slugs = set()
     for reason in sorted(groups, key=lambda g: (-len(groups[g]), g)):
         entries = groups[reason]
-        slug = group_slug(reason)
+        base = slug = group_slug(reason)
+        number = 1
+        while slug in slugs:
+            number += 1
+            slug = f"{base}-{number}"
+        slugs.add(slug)
         toc.append(
             f"<li><a href='#{slug}'>{_esc(reason)}</a> ({len(entries)})</li>"
         )
@@ -7902,6 +8016,13 @@ def main():
     # download file name, so sanitize once here (see sanitize_addon_id).
     for e in all_entries:
         e["name"] = sanitize_addon_id(e.get("name"))
+        # One link no parser accepts ("https://[x") must not stop the build;
+        # without a link the filter below rejects just that row.
+        try:
+            urlsplit(e.get("download_url") or "")
+        except ValueError:
+            log(f"{e['name']}: malformed download URL {e['download_url']!r}")
+            e["download_url"] = ""
 
     # Then correct the name itself against the bundle's manifest, wherever
     # a previous build's download already revealed it: the catalog name is
@@ -7954,6 +8075,11 @@ def main():
         for source in COMMUNITY_CATALOG_SOURCES if source in sources
     }
 
+    # After the independent views, which keep retrying these files.
+    if not args.no_head_check:
+        todo, failing_rejected = drop_failing_downloads(todo, hashcache)
+        rejected.extend(failing_rejected)
+
     # Only valid stronger-source entries suppress Spanish aliases. Matching is
     # channel-specific: a dev-only Russian entry must not hide a stable Spanish
     # release of the same add-on.
@@ -7977,7 +8103,7 @@ def main():
     # NVDA offered it as a "migration" to anyone who sideloaded Eloquence64RS,
     # whose "v19.1.4-RS" version NVDA cannot parse.
     excluded_names = {
-        (spec.get("name") or "").strip()
+        (spec.get("name") or "").strip().casefold()
         for spec in _load_excluded(PINNED_CONFIG_PATH)
     }
     # A pinned fork is renamed so it can sit beside the original that shares
@@ -7990,7 +8116,7 @@ def main():
         pins = {(e.get("name") or "").casefold(): e for e in todo if e.get("source") == "pinned"}
         for e in todo:
             if e.get("source") != "pinned" and (
-                    e.get("name") in excluded_names
+                    (e.get("name") or "").casefold() in excluded_names
                     or (e.get("download_url") or "").casefold().startswith(pinned_repos)):
                 # A pin of the same add-on (the owner's own, pinned on
                 # Forgejo) takes over the author row's release notes. A fork
@@ -8111,6 +8237,7 @@ def main():
             # the repack's bare hash dropped manifest_version, so a catalog
             # row for the same file forced a full download every build
             # (fastfinge Eloquence, 53 MB, until 2026-12-14).
+            e["_manifest_locales"] = bundle_manifest_facts(patched)["manifest_locales"]
             with cache_lock:
                 hosted.append((rel, patched))
             return e, e["sha256"], len(patched), None
@@ -8215,6 +8342,19 @@ def main():
                     taken.add(key)
         apply_manifest_claims(fresh, new_hashcache)
 
+        # A winner whose file failed just now yields to a copy another source's
+        # view already hashed, as drop_failing_downloads() does from the next
+        # build on, so the add-on never drops out in between.
+        hashed = {id(e) for e in fresh}
+        failed_names = {e["name"].casefold() for e in todo
+                        if id(e) in combined_ids and id(e) not in hashed}
+        for name in failed_names:
+            copies = [e for e in before_dedupe
+                      if id(e) in hashed and e["name"].casefold() == name]
+            winners, _ = drop_redundant_channel_duplicates(dedupe(copies))
+            combined_ids -= {id(e) for e in fresh if e["name"].casefold() == name}
+            combined_ids |= {id(e) for e in winners}
+
     # 4c. VirusTotal for every file the official store did not scan. Files
     # publish at once and are removed when a verdict flags them; files the
     # last build did not publish are asked about first.
@@ -8315,7 +8455,8 @@ def main():
     authored_translations = {}
     for e, _digest, _size in results:
         cached = new_hashcache.get(e.get("download_url") or "")
-        locales_from_bundle = (cached or {}).get("manifest_locales")
+        locales_from_bundle = (e.get("_manifest_locales")
+                               or (cached or {}).get("manifest_locales"))
         if locales_from_bundle:
             authored_translations[_translation_row(e)] = locales_from_bundle
     if authored_translations:
@@ -8348,8 +8489,12 @@ def main():
         ):
             hasher.update(f"\x00{lang}:{addon_id}:{sorted(fields.items())}".encode())
     for addon_id, langs in sorted(authored_translations.items()):
-        hasher.update(f"\x00{addon_id}:{sorted(langs)}".encode())
+        hasher.update(f"\x00{addon_id}:{json.dumps(langs, sort_keys=True)}".encode())
     cache_hash = hasher.hexdigest()
+
+    # Before the counts and the rejected page, which list flagged voices.
+    if voices is not None:
+        rejected.extend(write_voice_packs(args.out, voices))
 
     # The home page offers exactly the helper the store lists.
     helper_row = next((o for o in output if o["addonId"] == "addonStoreMirror"
@@ -8390,7 +8535,6 @@ def main():
         site_base_url=args.site_base_url,
     )
     if voices is not None:
-        rejected.extend(write_voice_packs(args.out, voices))
         write_voice_catalogs(args.out, voice_rows, api_versions, back_compat_by_ver, dump)
     digests = {id(e): digest for e, digest, _size in results}
     for source, entries in independent.items():

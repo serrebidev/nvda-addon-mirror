@@ -65,7 +65,8 @@ class ChangelogTests(unittest.TestCase):
         forgejo = changelogs.readmeURLs(Model(sourceURL="https://t.me/x",
                                               homepage="https://git.serrebiradio.com/serrebi/logCollector/"))
         self.assertEqual(forgejo[0], "https://git.serrebiradio.com/api/v1/repos/serrebi/logCollector/raw/README.md")
-        for source in ("https://nvda-addons.ru/x", "http://github.com/a/b", "https://github.com/a", None):
+        for source in ("https://nvda-addons.ru/x", "http://github.com/a/b", "https://github.com/a",
+                       "https://[your site]/a/b", None):
             self.assertEqual(changelogs.readmeURLs(Model(sourceURL=source, homepage=None)), [])
 
     def test_the_first_readme_that_exists_is_read(self):

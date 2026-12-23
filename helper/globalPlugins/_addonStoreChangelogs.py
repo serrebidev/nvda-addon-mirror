@@ -75,7 +75,10 @@ def readmeURLs(model):
 	for value in (getattr(model, "sourceURL", None), getattr(model, "homepage", None)):
 		if not isinstance(value, str):
 			continue
-		parts = urlsplit(value.strip())
+		try:
+			parts = urlsplit(value.strip())
+		except ValueError:
+			continue
 		path = [part for part in parts.path.split("/") if part]
 		if parts.scheme != "https" or len(path) < 2:
 			continue

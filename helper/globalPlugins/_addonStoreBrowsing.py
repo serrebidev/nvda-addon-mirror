@@ -943,6 +943,7 @@ def enable(plugin: Any, settingsPanel: Any) -> None:
 						}
 					vm.applyFilter(vm._filterString or "")
 					save(dialog)
+					announceCount(dialog, reloads=False)
 		button.Bind(wx.EVT_BUTTON, choose)
 
 	def makeSettings(panel, sizer):

@@ -1306,6 +1306,7 @@ class GitHubOwnerTests(unittest.TestCase):
                 "scanned_repositories": [],
                 "pending_repositories": [],
                 "last_search_scan": 0,
+                "search_repositories": [],
                 "search_seen": {"example/old": "2026-10-01T00:00:00Z"},
             }
         }
@@ -1789,11 +1790,12 @@ class GitHubOwnerTests(unittest.TestCase):
                 {"upstream/original": {"candidates": [], "latest_version": [1, 5, 0]}},
             )
             self.assertEqual([candidate], kept)
-            with self.assertRaises(HTTPError):
-                mirror._filter_fork_candidates(
-                    [candidate], {"example/forked": "upstream/original"}, {},
-                    {"upstream/original": {"etag": '"e"'}},
-                )
+            kept, _states, rejected = mirror._filter_fork_candidates(
+                [candidate], {"example/forked": "upstream/original"}, {},
+                {"upstream/original": {"etag": '"e"'}},
+            )
+            self.assertEqual([], kept)
+            self.assertEqual(1, len(rejected))
 
     def test_equal_or_older_fork_release_is_rejected(self):
         candidate = {

@@ -47,12 +47,14 @@ def manifest_text(name, version="1.0", min_nvda="2025.1", last="2027.1", extra="
     return "\n".join(lines) + "\n" + extra
 
 
-def bundle(text, oversized=False):
+def bundle(text, oversized=False, german=None):
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as archive:
         if oversized:
             archive.writestr("data.bin", PADDING)
         archive.writestr("manifest.ini", text)
+        if german:
+            archive.writestr("locale/de/manifest.ini", german)
     return out.getvalue()
 
 
@@ -172,7 +174,8 @@ class Scenario:
         self.forgejo.append(row(
             "Forgejo Display", self.forgejo_url, source="forgejo_owner"))
         # A pinned bundle is repackaged and hosted by the mirror itself.
-        pinned = bundle(manifest_text("pinnedAddon", "2.0"))
+        pinned = bundle(manifest_text("pinnedAddon", "2.0"),
+                        german='description = "Deutscher Text."\n')
         self.pinned_url = f"{SITE}/downloads/pinnedAddon-2.0.nvda-addon"
         serve(self.pinned_url, pinned)
         self.pinned.append(row(
@@ -354,6 +357,16 @@ class Scenario:
         serve(self.twice, bundle(manifest_text("twiceAddon")))
         self.bestmidi.append(row("Twice Listed", self.twice))
         self.ru.append(row("twiceAddon", self.twice, source="ru"))
+
+        # The newest copy's host is gone; another catalog's older copy works.
+        self.dead_copy = BASE + "deadCopy-2.0.nvda-addon"
+        serve(self.dead_copy, b"", down=True)
+        self.bestmidi.append(row("deadCopy", self.dead_copy, "2.0"))
+        self.live_copy = BASE + "deadCopy-1.0.nvda-addon"
+        serve(self.live_copy, bundle(manifest_text("deadCopy", "1.0")))
+        self.ru.append(row("deadCopy", self.live_copy, "1.0", source="ru"))
+        # One link no URL parser accepts must not stop the build.
+        self.bestmidi.append(row("badLink", "https://[host/a.nvda-addon", "unknown"))
 
         # A hand translation keyed by the ID the row used to have.
         self.translated = BASE + "translated.nvda-addon"
@@ -814,6 +827,24 @@ class EndToEndTests(unittest.TestCase):
     def test_a_translation_survives_the_rename(self):
         published = self.ids["nombreViejo"]
         self.assertEqual("Old Name", published["displayName"])
+
+    def test_a_hosted_pin_keeps_its_authors_translations(self):
+        german = {r["addonId"]: r for r in self.third.rows("de")}
+        self.assertEqual("Deutscher Text.", german["pinnedAddon"]["description"])
+
+    def test_a_copy_that_first_fails_now_is_replaced_in_the_same_build(self):
+        self.assertIn(self.s.live_copy, {r["URL"] for r in self.first_rows})
+
+    def test_a_dead_newer_copy_does_not_hide_a_working_one(self):
+        self.assertEqual(self.s.live_copy, self.ids["deadCopy"]["URL"])
+        self.assertIn(self.s.live_copy, {r["URL"] for r in self.second_rows})
+        # Its own host is still retried, so it returns once the file does.
+        self.assertGreater(self.s.internet.count(self.s.dead_copy, "down"), 1)
+
+    def test_a_malformed_link_is_rejected(self):
+        self.assertNotIn("badLink", self.ids)
+        rejected = json.loads(self.third.text("rejected.json"))
+        self.assertIn("badLink", {r["addonId"] for r in rejected})
 
     def test_rows_with_no_answer_stay_published(self):
         self.assertEqual("Refuser Display",

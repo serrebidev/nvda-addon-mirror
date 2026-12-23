@@ -15,10 +15,11 @@ import builtins
 import importlib
 import os
 import re
+import string
 import threading
 import time
 import weakref
-from urllib.parse import unquote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 from urllib.request import Request, urlopen
 
 import config
@@ -98,7 +99,10 @@ def _webURL(value):
 	if not isinstance(value, str):
 		return ""
 	value = value.strip()
-	parts = urlsplit(value)
+	try:
+		parts = urlsplit(value)
+	except ValueError:
+		return ""
 	return value if parts.scheme in ("https", "http") and parts.netloc else ""
 
 
@@ -130,7 +134,8 @@ def downloadFile(url, name):
 		partial = path + ".part"
 		try:
 			os.makedirs(folder, exist_ok=True)
-			request = Request(url, headers={"User-Agent": "addonStoreMirror"})
+			# Author file names hold spaces and accents, which urllib refuses.
+			request = Request(quote(url, safe=string.punctuation), headers={"User-Agent": "addonStoreMirror"})
 			with urlopen(request, timeout=60) as response, open(partial, "wb") as out:
 				while chunk := response.read(256 * 1024):
 					out.write(chunk)
@@ -748,7 +753,7 @@ class KeysFeature:
 				# Translators: The selected add-on publishes no notes for this version.
 				text = getattr(model, "changelog", None) or _("No changes are listed for this version.")
 			else:
-				text = model.description
+				text = getattr(model, "description", None) or ""
 			_copy(text) if presses > 1 else ui.message(text)
 		elif key == wx.WXK_F2:
 			self.download(model)

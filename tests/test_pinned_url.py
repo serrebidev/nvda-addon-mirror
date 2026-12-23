@@ -6,6 +6,7 @@ build can reach them: a pinned entry naming a plain URL is the only way in.
 
 import hashlib
 import io
+import os
 import tempfile
 import unittest
 import zipfile
@@ -64,6 +65,16 @@ class PinnedURLConfigTests(unittest.TestCase):
 
 
 class PinnedURLAssetTests(unittest.TestCase):
+    def setUp(self):
+        # Each lookup records its validators; keep tests off the real cache.
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        for name, value in (("PINNED_BUNDLE_CACHE_PATH", directory.name),
+                            ("PINNED_STATE_PATH", os.path.join(directory.name, "state.json"))):
+            patch = mock.patch.object(mirror, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
     @staticmethod
     def _head(headers):
         response = mock.MagicMock()

@@ -232,11 +232,19 @@ def apply_translations(path, merged):
 def commit_and_push(repo, message, token, host="git.serrebiradio.com",
                     slug="serrebi/nvda-addon-mirror"):
     """Commit translations.json and push; raise RuntimeError on failure."""
-    def git(*args, **kwargs):
-        completed = subprocess.run(
-            ["git", *args], cwd=repo, capture_output=True, text=True,
-            timeout=120, check=False, **kwargs,
-        )
+    auth = ("-c", f"http.extraHeader=Authorization: token {token}")
+
+    def git(*args, options=()):
+        # ``options`` carries the push token, so errors name only ``args`` and
+        # drop the original exception: subprocess prints the whole command.
+        try:
+            completed = subprocess.run(
+                ["git", *options, *args], cwd=repo, capture_output=True,
+                text=True, timeout=120, check=False,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise RuntimeError(
+                f"git {' '.join(args)} failed: {type(exc).__name__}") from None
         if completed.returncode != 0:
             raise RuntimeError(
                 f"git {' '.join(args)} failed: "
@@ -244,22 +252,26 @@ def commit_and_push(repo, message, token, host="git.serrebiradio.com",
             )
         return completed
 
+    start = git("rev-parse", "HEAD").stdout.strip()
     git("add", TRANSLATIONS_PATH)
     git("commit", "-m", message)
-    auth = ("-c", f"http.extraHeader=Authorization: token {token}")
     remote = f"https://{host}/{slug}.git"
     try:
         # main may have moved during the build; replay this commit on top.
-        git(*auth, "pull", "--rebase", "--autostash", remote, "main")
-        git(*auth, "push", remote, "HEAD:main")
+        git("pull", "--rebase", "--autostash", remote, "main", options=auth)
+        git("push", remote, "HEAD:main", options=auth)
     except RuntimeError:
         # Never leave the build checkout diverged: the refresh's
         # `git pull --ff-only` would then fail on every run and keep building
         # stale code. Drop the unpushed commit; the next run asks again.
         subprocess.run(["git", "rebase", "--abort"], cwd=repo,
                        capture_output=True, timeout=120, check=False)
-        git(*auth, "fetch", remote, "main")
-        git("reset", "--keep", "FETCH_HEAD")
+        try:
+            git("fetch", remote, "main", options=auth)
+            start = "FETCH_HEAD"
+        except RuntimeError:
+            pass  # Offline: go back to where the refresh started.
+        git("reset", "--keep", start)
         raise
 
 

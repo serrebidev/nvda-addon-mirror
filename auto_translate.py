@@ -84,7 +84,7 @@ def load_cache(path):
     try:
         with open(path, "r", encoding="utf-8") as handle:
             data = json.load(handle)
-    except (FileNotFoundError, json.JSONDecodeError, OSError):
+    except (OSError, ValueError):
         return {}
     return data if isinstance(data, dict) else {}
 

@@ -165,14 +165,18 @@ def find_open_issue(api=default_api, repository=None):
     # List and match locally rather than trusting search: the search index
     # lags newly created issues, so a run that follows a create too closely
     # would not find it and open a duplicate.
-    status, data = api(
-        "GET", f"{prefix}/issues?state=open&type=issues&limit=50"
-    )
-    issues = _require_ok("GET", "issues", status, data)
-    for issue in issues or []:
-        if issue.get("title") == ISSUE_TITLE:
-            return _issue_number(issue)
-    return None
+    page = 1
+    while True:
+        status, data = api(
+            "GET", f"{prefix}/issues?state=open&type=issues&limit=50&page={page}"
+        )
+        issues = _require_ok("GET", "issues", status, data) or []
+        for issue in issues:
+            if issue.get("title") == ISSUE_TITLE:
+                return _issue_number(issue)
+        if len(issues) < 50:
+            return None
+        page += 1
 
 
 def _label_id(api, repository):

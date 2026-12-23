@@ -104,7 +104,7 @@ class OpenIssueTests(TempFileTestCase):
 
         def api(method, path, payload=None):
             calls.append((method, path, payload))
-            if method == "GET" and path.endswith("/issues?state=open&type=issues&limit=50"):
+            if method == "GET" and path.endswith("/issues?state=open&type=issues&limit=50&page=1"):
                 return 200, []
             if method == "GET" and path.endswith("/labels"):
                 return 200, []
@@ -128,7 +128,7 @@ class OpenIssueTests(TempFileTestCase):
 
         def api(method, path, payload=None):
             calls.append((method, path, payload))
-            if method == "GET" and path.endswith("/issues?state=open&type=issues&limit=50"):
+            if method == "GET" and path.endswith("/issues?state=open&type=issues&limit=50&page=1"):
                 return 200, [{"number": 3, "title": translation_issue.ISSUE_TITLE}]
             if method == "GET" and path.endswith("/issues/3"):
                 return 200, {"body": body}
@@ -151,7 +151,7 @@ class OpenIssueTests(TempFileTestCase):
 
         def api(method, path, payload=None):
             calls.append((method, path, payload))
-            if method == "GET" and path.endswith("/issues?state=open&type=issues&limit=50"):
+            if method == "GET" and path.endswith("/issues?state=open&type=issues&limit=50&page=1"):
                 return 200, [
                     {"number": 9, "title": translation_issue.ISSUE_TITLE + " (old)"}
                 ]
@@ -173,7 +173,7 @@ class CloseIssueTests(unittest.TestCase):
 
         def api(method, path, payload=None):
             calls.append((method, path, payload))
-            if method == "GET" and path.endswith("/issues?state=open&type=issues&limit=50"):
+            if method == "GET" and path.endswith("/issues?state=open&type=issues&limit=50&page=1"):
                 return 200, [{"number": 3, "title": translation_issue.ISSUE_TITLE}]
             return 200, {}
 
@@ -189,10 +189,18 @@ class CloseIssueTests(unittest.TestCase):
 
     def test_noop_when_no_issue_open(self):
         def api(method, path, payload=None):
-            self.assertTrue(path.endswith("/issues?state=open&type=issues&limit=50"))
+            self.assertTrue(path.endswith("/issues?state=open&type=issues&limit=50&page=1"))
             return 200, []
 
         translation_issue.close_issue(api=api, repository="owner/repo")  # must not raise
+
+    def test_an_issue_past_the_first_page_is_found(self):
+        def api(method, path, payload=None):
+            if path.endswith("&page=1"):
+                return 200, [{"number": n, "title": "other"} for n in range(50)]
+            return 200, [{"number": 77, "title": translation_issue.ISSUE_TITLE}]
+
+        self.assertEqual(77, translation_issue.find_open_issue(api, "owner/repo"))
 
     def test_failure_raises(self):
         def api(method, path, payload=None):
@@ -210,7 +218,7 @@ class SyncIssueTests(TempFileTestCase):
 
         def api(method, path, payload=None):
             calls.append((method, path, payload))
-            if method == "GET" and path.endswith("/issues?state=open&type=issues&limit=50"):
+            if method == "GET" and path.endswith("/issues?state=open&type=issues&limit=50&page=1"):
                 return 200, []
             if method == "GET" and path.endswith("/labels"):
                 return 200, [{"id": 4, "name": "translation-gap"}]
@@ -227,7 +235,7 @@ class SyncIssueTests(TempFileTestCase):
 
         def api(method, path, payload=None):
             calls.append((method, path, payload))
-            if method == "GET" and path.endswith("/issues?state=open&type=issues&limit=50"):
+            if method == "GET" and path.endswith("/issues?state=open&type=issues&limit=50&page=1"):
                 return 200, [
                     {"number": 5, "title": translation_issue.ISSUE_TITLE}
                 ]

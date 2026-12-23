@@ -23,10 +23,13 @@ import io
 import json
 import os
 import re
+import string
 import tempfile
 import urllib.request
 import zipfile
+import zlib
 from datetime import datetime, timezone
+from urllib.parse import quote
 
 import wx
 
@@ -128,10 +131,19 @@ def parseBundle(data):
 	for entry in addons:
 		if not isinstance(entry, dict) or not entry.get("addonId"):
 			raise BundleError(_("This bundle contains an invalid add-on entry."))
+		if any(
+			not isinstance(entry.get(field) or "", str)
+			for field in ("addonId", "displayName", "version", "url", "sha256", "file")
+		):
+			raise BundleError(_("This bundle contains an invalid add-on entry."))
 		mode = entry.get("mode", MODE_LATEST)
 		if mode not in (MODE_LATEST, MODE_PINNED, MODE_EMBEDDED):
 			raise BundleError(_("This bundle contains an invalid add-on entry."))
-		if mode == MODE_PINNED and not (entry.get("version") and entry.get("url")):
+		if mode == MODE_PINNED and not (
+			entry.get("version")
+			# Bundles come from other people: file:// would read this computer.
+			and (entry.get("url") or "").lower().startswith(("https://", "http://"))
+		):
 			raise BundleError(_("This bundle contains an invalid add-on entry."))
 		if mode == MODE_EMBEDDED and not (entry.get("version") and entry.get("file")):
 			raise BundleError(_("This bundle contains an invalid add-on entry."))
@@ -159,7 +171,7 @@ def loadBundleFile(path):
 		raise BundleError(_("Could not open the bundle file."))
 	except BundleError:
 		raise
-	except (OSError, ValueError, KeyError):
+	except (OSError, ValueError, KeyError, EOFError, RuntimeError, zipfile.BadZipFile, zlib.error):
 		raise BundleError(_("Could not read the bundle file: it is not valid JSON."))
 	return parseBundle(data)
 
@@ -278,7 +290,8 @@ def packInstalledAddon(addonPath):
 	if not addonPath or not os.path.isdir(addonPath):
 		raise OSError("Installed add-on folder not found: %s" % (addonPath or "?",))
 	buffer = io.BytesIO()
-	with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+	# strict_timestamps: a file dated before 1980 must not fail the export.
+	with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED, strict_timestamps=False) as archive:
 		for root, _dirs, files in os.walk(addonPath):
 			for fileName in files:
 				full = os.path.join(root, fileName)
@@ -292,6 +305,9 @@ def buildEmbeddedEntries(installed, packer):
 	for addon in installed:
 		data = packer(addon)
 		fileName = _embeddedFileName(addon["addonId"])
+		if fileName in files:
+			# Two IDs that differ only in replaced characters.
+			fileName = fileName.replace("addons/", "addons/%d-" % len(files), 1)
 		files[fileName] = data
 		entries.append(makeEntry(
 			addonId=addon["addonId"],
@@ -394,6 +410,8 @@ def downloadToTemp(url, progress=None, urlopen=urllib.request.urlopen):
 	*progress* is called as ``progress(downloadedBytes, totalBytes)`` where
 	totalBytes may be 0 when unknown.
 	"""
+	# Author file names hold spaces and accents, which urllib refuses.
+	url = quote(url, safe=string.punctuation)
 	fd, path = tempfile.mkstemp(suffix=".nvda-addon", prefix="nvda-bundle-")
 	os.close(fd)
 	try:
