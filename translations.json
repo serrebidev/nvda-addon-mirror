@@ -5745,6 +5745,9 @@
     },
     "kzalo": {
       "description": "In-depth add-on that helps blind users master Zalo PC and Zalo Web on NVDA (compatible up to NVDA 2026.3.2+):"
+    },
+    "myCursor": {
+      "description": "Full-featured emulation of the JAWS cursor in NVDA under the name MyCursor, with C++ acceleration (x86/x64) and native Windows OCR for graphical and inaccessible windows. Automatic OCR reload after clicking. License: GPLv3. Author: Martin Baláž."
     }
   }
 }
