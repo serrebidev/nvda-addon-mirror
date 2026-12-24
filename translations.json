@@ -5742,6 +5742,9 @@
     },
     "historialVoz": {
       "description": "Saves what NVDA says and lets you review it, copy it, and view it in a list. Created with AI."
+    },
+    "kzalo": {
+      "description": "In-depth add-on that helps blind users master Zalo PC and Zalo Web on NVDA (compatible up to NVDA 2026.3.2+):"
     }
   }
 }
