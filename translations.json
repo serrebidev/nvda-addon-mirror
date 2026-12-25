@@ -5752,6 +5752,9 @@
     },
     "gitflicForNVDA": {
       "summary": "NVDA screen reader add-on for the Gitflic service, AKA Дополнение скринридера NVDA для сервиса Gitflic"
+    },
+    "nvdaKoyuMod": {
+      "description": "Dark appearance for NVDA menus and windows. It can be turned on and off from the Preferences menu."
     }
   }
 }
