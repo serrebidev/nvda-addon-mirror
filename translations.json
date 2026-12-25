@@ -5749,6 +5749,9 @@
     },
     "myCursor": {
       "description": "Full-featured emulation of the JAWS cursor in NVDA under the name MyCursor, with C++ acceleration (x86/x64) and native Windows OCR for graphical and inaccessible windows. Automatic OCR reload after clicking. License: GPLv3. Author: Martin Baláž."
+    },
+    "gitflicForNVDA": {
+      "summary": "NVDA screen reader add-on for the Gitflic service, AKA Дополнение скринридера NVDA для сервиса Gitflic"
     }
   }
 }
