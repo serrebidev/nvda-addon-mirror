@@ -176,6 +176,7 @@ class VoiceDownloadTests(unittest.TestCase):
 
     def download(self, request, timeout):
         self.downloads += 1
+        self.requested = request.full_url
         bundle = io.BytesIO()
         with zipfile.ZipFile(bundle, "w") as archive:
             archive.writestr("manifest.ini", self.manifest)
@@ -207,6 +208,13 @@ class VoiceDownloadTests(unittest.TestCase):
         self.assertIn("--detect-pua=yes", self.scan_args)
         self.assertFalse(self.fetch(cache))
         self.assertEqual(1, self.downloads)
+
+    def test_a_voice_address_with_spaces_or_accents_is_encoded(self):
+        cache = {}
+        self.voice["URL"] = "https://nvda.ru/file/french Belgian/Letícia.nvda-addon"
+        self.assertTrue(self.fetch(cache))
+        self.assertEqual("https://nvda.ru/file/french%20Belgian/Let%C3%ADcia.nvda-addon", self.requested)
+        self.assertEqual("clean", cache[self.voice["URL"]]["result"])
 
     def test_truncated_voice_waits_for_retry_without_a_scan(self):
         response = io.BytesIO(b"partial")

@@ -6271,7 +6271,7 @@ def clamav_voice_scans(voices, downloads, now, clamscan=None, save=None):
             path = os.path.join(folder, "voice.nvda-addon")
             digest, size = hashlib.sha256(), 0
             try:
-                with urlopen(Request(url, headers={"User-Agent": USER_AGENT}), timeout=120) as response, \
+                with urlopen(Request(quote_url(url), headers={"User-Agent": USER_AGENT}), timeout=120) as response, \
                         open(path, "wb") as f:
                     while size <= CLAMAV_MAX_BYTES and (chunk := response.read(1 << 20)):
                         size += len(chunk)
