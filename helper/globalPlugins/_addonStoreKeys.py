@@ -139,6 +139,9 @@ def downloadFile(url, name):
 			with urlopen(request, timeout=60) as response, open(partial, "wb") as out:
 				while chunk := response.read(256 * 1024):
 					out.write(chunk)
+				# A lost connection ends the loop like a finished download does.
+				if getattr(response, "length", None):
+					raise OSError("the download ended early")
 			os.replace(partial, path)
 			# Translators: Spoken when a download of an add-on file finished.
 			message = _("Downloaded {name}").format(name=name)

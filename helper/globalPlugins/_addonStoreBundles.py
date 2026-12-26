@@ -427,6 +427,8 @@ def downloadToTemp(url, progress=None, urlopen=urllib.request.urlopen):
 					downloaded += len(chunk)
 					if progress is not None:
 						progress(downloaded, total)
+			if downloaded < total:
+				raise OSError("the download ended early")
 	except Exception:
 		try:
 			os.remove(path)

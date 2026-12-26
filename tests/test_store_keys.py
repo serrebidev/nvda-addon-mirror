@@ -244,6 +244,26 @@ class StoreKeysTests(unittest.TestCase):
         model.URL = "file:///C:/evil.nvda-addon"
         self.assertEqual(self.module.downloadName(model), "x-1.0.nvda-addon")
 
+    def test_a_download_cut_off_halfway_is_not_called_downloaded(self):
+        import io
+        import os
+        import sys
+        import tempfile
+
+        class Response(io.BytesIO):
+            length = 4
+
+        spoken = []
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.dict(sys.modules, {"ui": types.SimpleNamespace(message=spoken.append)}), \
+                mock.patch.object(self.module, "downloadFolder", lambda: folder), \
+                mock.patch.object(self.module, "urlopen", lambda *a, **k: Response(b"half")), \
+                mock.patch.object(self.module.wx, "CallAfter", lambda f, *a: f(*a), create=True), \
+                mock.patch.object(self.module.threading, "Thread", lambda target, **k: types.SimpleNamespace(start=target)):
+            self.module.downloadFile("https://h.invalid/a.nvda-addon", "a.nvda-addon")
+            self.assertEqual(spoken[-1], "Could not download a.nvda-addon")
+            self.assertEqual(os.listdir(folder), [])
+
 
 if __name__ == "__main__":
     unittest.main()

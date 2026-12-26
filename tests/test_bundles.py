@@ -356,6 +356,13 @@ class DownloadTests(unittest.TestCase):
         finally:
             os.remove(path)
 
+    def test_a_download_cut_off_halfway_fails(self):
+        response = _FakeResponse(b"half", 8)
+        with mock.patch.object(bundles.os, "remove", side_effect=bundles.os.remove) as remove:
+            with self.assertRaises(OSError):
+                bundles.downloadToTemp("https://h.invalid/a.nvda-addon", urlopen=lambda *a, **k: response)
+        remove.assert_called_once()
+
     def test_downloadToTemp_encodes_the_url(self):
         seen = []
 
