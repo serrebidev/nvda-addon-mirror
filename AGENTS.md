@@ -39,10 +39,11 @@ re-downloads look like abuse.
 - `apply_manifest_claims()` publishes the corrected version while
   `cached_download()` keeps keying on `catalog_version`. Comparing the corrected
   one would look like a new release and re-download the bundle.
-- The refresh runs on the hour and half hour from launchd on the owner's
-  Mac (`scripts/mirror-cron-mac.sh`, deploying to the server over SSH),
-  using the Mac's gh token (5000 requests an hour) and polling authors
-  less. The server's systemd timer (`scripts/mirror-cron.sh`) is a disabled
+- The refresh runs on the hour and half hour from systemd on the owner's
+  server (`scripts/mirror-cron.sh`, units in `scripts/systemd/`, copied to
+  `/etc/systemd/system/`), using the server's gh token (5000 requests an
+  hour). It moved off the Mac 2026-12-26 to free the owner's home connection;
+  the Mac's launchd agents (`scripts/mirror-cron-mac.sh`) are a disabled
   fallback; never run both. Do
   not promise a ten-minute refresh anywhere; half-hourly is the honest number.
 - **Stay comfortably under every GitHub limit (owner, 2026-11-12).** The
@@ -223,13 +224,13 @@ unknown (checked 2026-11-30).
 nvda.ru's voices and models (`reject_reason` "voice/...") stay out of the
 add-on list (owner, 2026-12-01). `clamav_voice_scans()` downloads each voice
 once per version, English first: it hashes the bytes, reads `manifest.ini`,
-scans with the Mac's clamscan, and deletes the file. That is the only voice
-download; never add another. It runs in its own launchd worker
-(`scripts/launchd/com.serrebi.nvda-voice-downloads.plist`, `mirror.py
+scans with the server's clamscan, and deletes the file. That is the only voice
+download; never add another. It runs in its own systemd worker
+(`scripts/systemd/nvda-voice-downloads.service`, `mirror.py
 --download-voices`, `CLAMAV_SECONDS_PER_RUN` a run, log
-`~/Library/Logs/nvda-voice-downloads.log`), never inside the build: one large
+`journalctl -u nvda-voice-downloads`), never inside the build: one large
 voice held the 2026-12-01 11:32 build past its next half-hour slot. Downloads
-are opt-in through `MIRROR_CLAMSCAN`, which only that plist sets, so tests and
+are opt-in through `MIRROR_CLAMSCAN`, which only that unit sets, so tests and
 dev runs never download. The build writes `.bundlecache/voiceQueue.json`; the
 worker alone writes `.bundlecache/voiceDownloads.json` ({url: record}, saved
 after every file), and the build only reads it. A record is keyed to the feed
@@ -268,7 +269,8 @@ packs tab, and drops a voices.json copy with the same link or ID;
 Installed and Updatable keep them. `voices.json` rows keep `sha256: ""` for
 older helpers, whose tab skips NVDA's checksum only for those links.
 
-Mac setup: Homebrew `clamav`; `CLAMSCAN_OPTIONS` in mirror.py turn every
+Server setup: Debian `clamav` and `clamav-freshclam` (hourly checks).
+Mac fallback setup: Homebrew `clamav`; `CLAMSCAN_OPTIONS` in mirror.py turn every
 detection on with limits at maximum. No resident clamd (owner, 2026-12-07: it
 held about 1 GB of RAM idle for a few scans a week; each clamscan loads the
 signatures, about 6 s and 1.6 GB, then exits), so `brew services` stays
@@ -378,7 +380,7 @@ into other locales.
   existing cache, plus `readable_name()` word breaks for names that are only
   their joined-up ID (add a product to `_JOINED_NAMES` to keep it whole).
   `autoTranslations.json` is generated and untracked (2026-12-01): a tracked
-  copy rewritten by every build blocked the Mac's `git pull --ff-only`.
+  copy rewritten by every build blocked the refresh's `git pull --ff-only`.
 - Never put a provider key back into the refresh script or the code. The old
   `OPENROUTER_API_KEY` secret was deleted.
 

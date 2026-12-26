@@ -25,6 +25,10 @@ log() {
     echo "$(date '+%Y-%m-%d %H:%M:%S') $*"
 }
 
+# Each run appends about 2000 lines; keep the newest 5 MB once it passes 20 MB.
+if [ "$(stat -c%s "$LOG" 2>/dev/null || echo 0)" -gt 20000000 ]; then
+    tail -c 5000000 "$LOG" > "$LOG.tmp" && mv "$LOG.tmp" "$LOG"
+fi
 exec >>"$LOG" 2>&1
 log "--- refresh start ---"
 

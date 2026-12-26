@@ -6054,7 +6054,7 @@ def voice_scans(voices, cache, budget, key, now, calls, downloads=None):
 
 
 # Voice downloads (owner, 2026-12-01): each voice is downloaded once per
-# version by its own launchd worker (`mirror.py --download-voices`), never by
+# version by its own systemd worker (`mirror.py --download-voices`), never by
 # the build, which would miss its half-hour slot. The bytes give the catalog
 # its SHA-256 and manifest, clamscan scans them (every detection on, limits at
 # maximum, freshclam hourly), and the file is deleted. clamscan, not a
@@ -6064,7 +6064,7 @@ def voice_scans(voices, cache, budget, key, now, calls, downloads=None):
 # queue; the worker alone writes the downloads, one record per URL.
 VOICE_QUEUE_PATH = os.path.join(PINNED_BUNDLE_CACHE_PATH, "voiceQueue.json")
 VOICE_DOWNLOADS_PATH = os.path.join(PINNED_BUNDLE_CACHE_PATH, "voiceDownloads.json")
-#: One worker run; launchd starts the next a few minutes after it ends.
+#: One worker run; its timer starts the next a few minutes after it ends.
 CLAMAV_SECONDS_PER_RUN = int(os.environ.get("MIRROR_CLAMAV_SECONDS") or 25 * 60)
 #: Signatures older than this mean freshclam has stopped; scan nothing.
 CLAMAV_MAX_DB_AGE_SECONDS = 2 * 24 * 60 * 60
@@ -6250,7 +6250,7 @@ def clamav_voice_scans(voices, downloads, now, clamscan=None, save=None):
             now - record.get("failed", 0) >= CLAMAV_RETRY_SECONDS
             or record.get("version") != row.get("addonVersionName"))
 
-    # Opt-in: only the Mac's worker sets it, so tests and dev runs never download.
+    # Opt-in: only the voice worker sets it, so tests and dev runs never download.
     clamscan = clamscan or os.environ.get("MIRROR_CLAMSCAN", "").strip()
     todo = {}
     for row in sorted(voices, key=lambda row: not is_english_voice(row)):

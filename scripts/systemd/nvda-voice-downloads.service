@@ -1,0 +1,14 @@
+[Unit]
+Description=NVDA addon mirror voice downloads and ClamAV scans
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/nvda-addon-mirror
+# Only this unit sets MIRROR_CLAMSCAN, so builds and tests never download voices.
+Environment=MIRROR_CLAMSCAN=/usr/bin/clamscan
+ExecStart=/usr/bin/python3 mirror.py --download-voices
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=2h

@@ -5,6 +5,9 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
+# The live streams on this server come first.
+Nice=10
+IOSchedulingClass=idle
 WorkingDirectory=/opt/nvda-addon-mirror
 EnvironmentFile=-/etc/nvda-addon-mirror.env
 ExecStart=/opt/nvda-addon-mirror/scripts/mirror-cron.sh

@@ -2,10 +2,11 @@
 # Scheduled NVDA add-on mirror refresh on the owner's Mac: pull, test,
 # build, audit, deploy to the VPS webroot over SSH.
 #
-# Mac counterpart of scripts/mirror-cron.sh (which stays for the VPS as a
-# manual fallback; its systemd timer is disabled while the Mac is primary,
-# so the two never spend GitHub/VirusTotal quota at the same time).
-# Runs from launchd (scripts/launchd/com.serrebi.nvda-mirror-refresh.plist).
+# Fallback for scripts/mirror-cron.sh, which has run on the VPS since
+# 2026-12-26 to keep this traffic off the owner's home connection. Its launchd
+# agent stays disabled while the VPS timer is on, so the two never spend
+# GitHub/VirusTotal quota at the same time.
+# Would run from launchd (scripts/launchd/com.serrebi.nvda-mirror-refresh.plist).
 #
 # Environment (all optional):
 #   MIRROR_REPO_DIR     repo checkout (default ~/nvda-addon-mirror)

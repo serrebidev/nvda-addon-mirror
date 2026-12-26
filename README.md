@@ -409,10 +409,10 @@ every mirrored add-on in a searchable table with download links, built from
 - `mirror.py` — the whole pipeline (stdlib only, Python 3.11+).
 - `audit_translations.py` — reports add-ons still published in a language
   other than English (see below).
-- `scripts/mirror-cron-mac.sh` — scheduled refresh (on the hour and half
-  hour on the owner's Mac, via launchd from `scripts/launchd/`), deploying
-  `public/` to the server's web root over SSH. `scripts/mirror-cron.sh` is
-  the server's own refresh, kept as a fallback with its timer disabled.
+- `scripts/mirror-cron.sh` — scheduled refresh (on the hour and half hour on
+  the owner's server, via systemd from `scripts/systemd/`), deploying
+  `public/` to the web root. `scripts/mirror-cron-mac.sh` is the owner's Mac
+  fallback, with its launchd agents disabled.
   There is no CI workflow: one machine is the only build host. Do not add a
   GitHub or Forgejo Actions schedule beside it; a second builder would poll
   every add-on author twice.
