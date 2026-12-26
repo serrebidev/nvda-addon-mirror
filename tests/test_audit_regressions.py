@@ -347,6 +347,42 @@ class SmallInputTests(unittest.TestCase):
         self.assertEqual(1, page.count("<section id='release-1-0'>"))
         self.assertEqual(1, page.count("<section id='release-1-0-2'>"))
 
+    def test_rejected_page_has_one_heading_per_kind_of_reason(self):
+        reasons = [f"duplicate: ru entry ({version}) won for the same add-on and channel"
+                   for version in ("1.0", "2.0")] + ["VirusTotal: 7 engines flag it as malicious"]
+        page = mirror.build_rejected_page(
+            [{"addonId": "a", "source": "ru", "reason": reason} for reason in reasons],
+            {"accepted": 0})
+        self.assertEqual(2, page.count("<section"))
+        for reason in reasons:
+            self.assertIn(f"<td>{reason}</td>", page)
+
+    def test_a_missing_description_comes_from_another_row(self):
+        rows = [{"name": "DotPad", "source": "github_owner", "description": " "},
+                {"name": "dotPad", "source": "official", "description": "Braille."},
+                {"name": "dotPad", "source": "es", "description": "Worse."},
+                {"name": "other", "source": "es"}]
+        mirror.borrow_descriptions(rows)
+        self.assertEqual(["Braille.", "Braille.", "Worse.", ""],
+                         [row["description"] for row in rows])
+
+    def test_html_formatting_is_removed_and_other_brackets_stay(self):
+        self.assertEqual("RoutesFav is bold", mirror.strip_html_formatting(
+            "<em>RoutesFav</em>is <b><i>bold</i></b>"))
+        for text in ("Moves to <main>", "a < b and b > c", "press <p> twice"):
+            self.assertEqual(text, mirror.strip_html_formatting(text))
+
+    def test_a_first_release_after_this_version_is_not_published(self):
+        day = 24 * 60 * 60 * 1000
+        for gap, kept in ((-5 * day, True), (day // 2, True), (30 * day, False)):
+            row = mirror.transform({
+                "name": "a", "version": "1.0", "source": "github_owner",
+                "download_url": "https://h.invalid/a (2).nvda-addon",
+                "submission_ms": 1600000000000, "first_published_ms": 1600000000000 + gap,
+                "first_published_url": "https://h.invalid/r"}, "0" * 64)
+            self.assertEqual(kept, "originalPublicationTime" in row)
+            self.assertEqual("https://h.invalid/a%20(2).nvda-addon", row["URL"])
+
     def test_an_unreadable_cache_is_an_empty_one(self):
         with tempfile.TemporaryDirectory() as directory:
             path = os.path.join(directory, "cache.json")

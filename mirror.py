@@ -5480,6 +5480,38 @@ def english_changelogs(entries):
     return {addon_id: text for addon_id, (_rank, text) in best.items()}
 
 
+def borrow_descriptions(entries):
+    """Give a row without a description the one another row of the add-on has.
+
+    The best source's text wins. dedupe keys on (addonId, channel), so a stable
+    release listed with no text never meets its described beta (dotPad 1.0.0).
+    """
+    best = {}
+    for entry in sorted(entries, key=lambda e: SOURCE_PRIORITY.get(e.get("source"), 0)):
+        text = clean_text(entry.get("description"))
+        if text:
+            best[(entry.get("name") or "").casefold()] = text
+    for entry in entries:
+        if not clean_text(entry.get("description")):
+            entry["description"] = best.get((entry.get("name") or "").casefold(), "")
+
+
+#: Paired formatting tags only: "<main>" and "<build>" are words authors wrote.
+_HTML_FORMATTING_RE = re.compile(
+    r"<(em|strong|b|i|u|p|blockquote|code|pre|span|div|ul|ol|li|h[1-6])\b[^<>]*>(.*?)</\1\s*>(\w?)",
+    re.I | re.S)
+
+
+def strip_html_formatting(text):
+    """Remove HTML formatting NVDA would read aloud as text."""
+    previous = None
+    while previous != text:
+        previous = text
+        text = _HTML_FORMATTING_RE.sub(
+            lambda m: m.group(2) + (f" {m.group(3)}" if m.group(3) else ""), text)
+    return text
+
+
 def _translate_entry(entry):
     """Overlay configured English metadata onto a catalog entry.
 
@@ -5574,13 +5606,13 @@ def transform(entry, sha256):
     # A catalog once sent "https://\x13\x13www..."; control characters break links.
     license_url = _CONTROL_CHARS_RE.sub("", entry.get("license_url") or "")
     homepage = _CONTROL_CHARS_RE.sub("", entry.get("homepage") or "")
-    download_url = entry.get("download_url") or ""
+    download_url = (entry.get("download_url") or "").replace(" ", "%20")
     source_url = _CONTROL_CHARS_RE.sub("", entry.get("source_url") or "") or homepage or download_url
 
     obj = {
         "addonId": name,
         "displayName": _display_name(entry, name),
-        "description": entry.get("description") or "",
+        "description": strip_html_formatting(entry.get("description") or ""),
         "publisher": author,
         "channel": entry.get("channel") or "stable",
         # NVDA saves the download as "{addonId}-{addonVersionName}.nvda-addon".
@@ -5630,7 +5662,14 @@ def transform(entry, sha256):
         if homepage.startswith("http"):
             obj["homepage"] = homepage
     # The helper shows this only with its evidence URL, never a guessed date.
-    if entry.get("first_published_ms") and entry.get("first_published_url"):
+    # A repository made after this very version was released (radioboss, 635
+    # days) proves nothing about the first release. Same-day gaps are only
+    # the delay between uploading a file and publishing its release, and a
+    # release date before 2001 is a catalog's placeholder.
+    first = entry.get("first_published_ms")
+    released = entry.get("submission_ms") or 0
+    if first and entry.get("first_published_url") and not (
+            released > 978307200000 and first > released + 24 * 60 * 60 * 1000):
         obj["originalPublicationTime"] = entry["first_published_ms"]
         obj["originalPublicationSource"] = entry["first_published_url"]
     scan = entry.get("scan_results")
@@ -7219,11 +7258,37 @@ def _esc(text):
     return html_escape(str(text))
 
 
+#: What rejected.html groups under one heading, instead of one per version or address.
+_REASON_KINDS = tuple((re.compile(pattern), name) for pattern, name in (
+    (r"^duplicate", "duplicate of an entry already listed"),
+    (r"^Spanish catalog alias", "Spanish catalog entry already covered by another source"),
+    (r"^same release as the stable channel", "same release as the stable channel"),
+    (r"predates the stable release", "older pre-release than the stable release"),
+    (r"^fork release", "fork no newer than the original"),
+    (r"^bundle manifest names it", "already published under its real name"),
+    (r"^excluded \(", "replaced by a pinned variant"),
+    (r"^download location no longer exists", "download location no longer exists"),
+    (r"^download fail", "download failed"),
+    (r"^(?:VirusTotal|ClamAV):", "flagged by a virus scanner"),
+    (r"^invalid NVDA add-on bundle", "not a valid NVDA add-on file"),
+    (r"^blocked \(safety\)", "blocked for safety"),
+))
+
+
 def build_rejected_page(rejected, stats):
     """Render an accessible, browsable page of the rejected candidates."""
+    # One section per kind of reason: with every version, address and channel
+    # in the heading, 3,700 rows had 765 headings to move through. The table
+    # still gives each row's full reason.
+    def kind(reason):
+        for pattern, name in _REASON_KINDS:
+            if pattern.search(reason):
+                return name
+        return reason
+
     groups = {}
     for r in rejected:
-        groups.setdefault(r.get("reason") or "unknown", []).append(r)
+        groups.setdefault(kind(r.get("reason") or "unknown"), []).append(r)
 
     def group_slug(reason):
         # Stable, CSS/anchor-safe id per reason.
@@ -7250,7 +7315,7 @@ def build_rejected_page(rejected, stats):
                 "<tr>"
                 f"<td>{_esc(e.get('addonId') or '(unnamed)')}</td>"
                 f"<td>{_esc(src)}</td>"
-                f"<td>{_esc(reason)}</td>"
+                f"<td>{_esc(e.get('reason') or reason)}</td>"
                 "</tr>"
             )
         rows.append(
@@ -8041,6 +8106,7 @@ def main():
 
     global ENGLISH_CHANGELOGS
     ENGLISH_CHANGELOGS = english_changelogs(all_entries)
+    borrow_descriptions(all_entries)
 
     if args.limit:
         all_entries = all_entries[: args.limit]
