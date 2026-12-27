@@ -5763,6 +5763,9 @@
     },
     "limpiaNVDA": {
       "description": "Finds and cleans what uninstalled add-ons leave behind in NVDA: settings, gestures, files, folders, voice settings, dictionaries and states. You choose what to remove and can recover it afterwards. It also asks whether you want to clean an add-on's traces when uninstalling it, never when updating it."
+    },
+    "AskToNVDA": {
+      "description": "An add-on that provides instant help with using NVDA, with Gemini-based artificial intelligence support."
     }
   }
 }
