@@ -154,7 +154,7 @@ class ForgejoOwnersConfigTests(unittest.TestCase):
         self.assertEqual(
             {"NVDARemoteAudioClient", "AppleMusicNVDA",
              "logCollector", "signal-desktop-enhancements",
-             "nvda-addon-mirror"},
+             "virtualReview", "nvda-addon-mirror"},
             {repo.split("/", 1)[1] for repo in
              mirror._forgejo_owner_repositories(owners[0])},
         )

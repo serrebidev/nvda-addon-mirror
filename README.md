@@ -46,7 +46,7 @@ Sources:
   release JSON. Public releases need no token. A Forgejo release outranks
   its GitHub sibling: owners who publish on both mean the Forgejo one to
   win. The owner's own add-ons (NVDARemoteAudioClient,
-  AppleMusicNVDA, logCollector, signal-desktop-enhancements, and this
+  AppleMusicNVDA, logCollector, signal-desktop-enhancements, Virtual Review, and this
   mirror's helper add-on) are scanned here; the GitHub author list keeps
   only third-party authors.
 
