@@ -5766,6 +5766,9 @@
     },
     "AskToNVDA": {
       "description": "An add-on that provides instant help with using NVDA, with Gemini-based artificial intelligence support."
+    },
+    "dreame": {
+      "description": "Control a Dreame Home robot from the keyboard and NVDA settings."
     }
   }
 }
