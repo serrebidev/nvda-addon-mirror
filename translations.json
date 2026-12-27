@@ -5756,6 +5756,10 @@
     },
     "nvdaKoyuMod": {
       "description": "Dark appearance for NVDA menus and windows. It can be turned on and off from the Preferences menu."
+    },
+    "resourceMonitorNvidia": {
+      "summary": "Resource Monitor and NVIDIA, AKA Монитор ресурсов и NVIDIA",
+      "description": "CPU load, memory, disks, network and graphics cards. Direct NVDA+Shift commands with the number keys and 24 NVIDIA commands. Pressing a command twice copies the result."
     }
   }
 }
