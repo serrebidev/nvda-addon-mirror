@@ -5777,6 +5777,10 @@
     "thaiTts": {
       "summary": "Thai TTS V2027.1",
       "description": "Thai TTS V2027.1 — Ultra-fast offline Dual-Specialist Thai + English neural TTS for NVDA (24kHz) with Instant Synthesizer-Switch Background Preloader, NVDA Settings Panel, 4-step Mispronunciation Reporting (NVDA+Alt+Shift+R), SHA-256 Verified Auto-Updates (Cloudflare Hub + GitHub Releases), and Smart Thai Reader. Thai lane: Pure-Thai MyVoice Paradee INT8 (8.49 MB, verified 0.9.7 clean baseline) with Duration-aware Thai acoustic tail cleaner, thai_smart_reader (plates, house numbers, IDs/OTP/CVC, times, symbols), natural Thai breath-group & mai-yamok (Thai repetition mark) prosody, broadcast loudness boost (+3.5dB soft-knee limiter), Warm+Clear FIR EQ, Royal Institute Thai Triyang 3-class tone engine (Mid 9 / High 11 / Low 24 + Ho-nam / O-nam + syllable un-shattering), synchronized FastThaiG2P + PyThaiNLP G2P, and context-aware Thai news dictionary (644 entries). English lane: Dedicated Native American Female Piper VITS Amy Medium (63.2 MB, 22.05->24kHz bandlimited FFT resampled, BOS+PAD framed, crisp clarity-EQ & loudness matched to Thai 0.9.7) with persistent zero-overhead eSpeak-ng backend, version/decimal/unit preprocessing, master NVDA Rate + independent TH/EN rate & volume in Settings Ring."
+    },
+    "microphoneListenToggle": {
+      "summary": "Toggle Microphone Listening",
+      "description": "Toggles the Windows 'Listen to this device' setting for the default recording device, routing it to the default playback device."
     }
   }
 }
