@@ -5769,6 +5769,10 @@
     },
     "dreame": {
       "description": "Control a Dreame Home robot from the keyboard and NVDA settings."
+    },
+    "rose": {
+      "summary": "Rose - Portuguese voice synthesizer, AKA Rose - sintetizador de voz em português",
+      "description": "Rose (Really Open Speech Engine): a lightweight formant speech synthesizer for Brazilian Portuguese, with the voices Âmbar, Jade, Ônix and Quartzo."
     }
   }
 }
