@@ -5805,6 +5805,10 @@
     "giftDraw": {
       "summary": "Gift Draw, AKA Gift Draw จับสลากของขวัญ",
       "description": "The Gift Draw add-on draws gift lots within your group with sound. Type the names and the prizes yourself in the add-on's window. It draws one prize at a time, never repeats a person, can draw again when the winner is not present, and saves the results so they can be checked later."
+    },
+    "aftts": {
+      "summary": "AF TTS for NVDA",
+      "description": "AF TTS brings one speech engine to NVDA that speaks Arabic and English with the voices you choose, one language at a time: pick the Arabic voice and the English voice, set rate, pitch and volume, and AF TTS switches between them by itself inside the same sentence. Every engine lives inside this add-on: Fasih and RHVoice, Piper, Kokoro, Kitten, Matcha, Supertonic, PocketTTS, Nabra, TinyVoca (with Egyptian, Levantine and Saudi dialect rules), Phonon, Cadence Pulse and Meta's MMS Arabic, plus the Gemini online voice with your own key. It also lists every synthesizer already installed in NVDA, so their voices can be mixed with AF TTS's own. Voices are downloaded one at a time from their publishers, each with a sample you can hear first, and each is removed on its own. Arabic vowel marks (tashkeel) come from Barq, from a built-in rule or from both, and emoji, punctuation and numbers can be read aloud. Tools, AF TTS opens Download voices, Manage voices, the Gemini page, voice pack import and export, the SAPI 5 window, and the voice trainer."
     }
   }
 }
