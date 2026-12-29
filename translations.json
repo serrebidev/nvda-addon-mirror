@@ -5801,6 +5801,10 @@
     "tinyVoca": {
       "summary": "TinyVoca (Tiny Voca Neural Voices), AKA TinyVoca (Нейросетевые голоса Tiny Voca)",
       "description": "The TinyVoca add-on adds Tiny Voca neural voices in more than 40 languages, including Hebrew. They can be used as a separate NVDA synthesizer or as an engine in the WorldVoice add-on. Speech is created on the computer; the internet is needed only to download voices. 64-bit NVDA 2026.1 or newer is required.\nNote:\nThere are Russian and Belarusian voices.\nAll features are described in the reference guide."
+    },
+    "giftDraw": {
+      "summary": "Gift Draw, AKA Gift Draw จับสลากของขวัญ",
+      "description": "The Gift Draw add-on draws gift lots within your group with sound. Type the names and the prizes yourself in the add-on's window. It draws one prize at a time, never repeats a person, can draw again when the winner is not present, and saves the results so they can be checked later."
     }
   }
 }
