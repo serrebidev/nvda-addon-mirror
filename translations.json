@@ -5824,6 +5824,9 @@
     },
     "pitchCraft": {
       "description": "Native accessibility for Celemony Melodyne 5 (VST3/ARA2 in REAPER and other DAWs) with fast reading of the Note Inspector in Spanish and English."
+    },
+    "digintel": {
+      "summary": "Intelligent Typing: add-on for NVDA"
     }
   }
 }
