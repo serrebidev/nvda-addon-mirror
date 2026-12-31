@@ -5821,6 +5821,9 @@
     "ecranFleches": {
       "summary": "Screen Explorer with Arrow Keys, AKA Explorateur d'écran aux flèches",
       "description": "Moves through the visible elements of an application with the arrow keys, skipping empty areas, and clicks the current element with NVDA+Enter on the numeric keypad."
+    },
+    "pitchCraft": {
+      "description": "Native accessibility for Celemony Melodyne 5 (VST3/ARA2 in REAPER and other DAWs) with fast reading of the Note Inspector in Spanish and English."
     }
   }
 }
