@@ -5762,6 +5762,7 @@
       "description": "CPU load, memory, disks, network and graphics cards. Direct NVDA+Shift commands with the number keys and 24 NVIDIA commands. Pressing a command twice copies the result."
     },
     "limpiaNVDA": {
+      "summary": "Limpia NVDA (NVDA Cleanup), AKA Limpia NVDA (Очистка NVDA)",
       "description": "Finds and cleans what uninstalled add-ons leave behind in NVDA: settings, gestures, files, folders, voice settings, dictionaries and states. You choose what to remove and can recover it afterwards. It also asks whether you want to clean an add-on's traces when uninstalling it, never when updating it."
     },
     "AskToNVDA": {
